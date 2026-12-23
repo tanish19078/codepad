@@ -1,16 +1,8 @@
-# dependencies
 node_modules/
-
-# generated / intermediate artifacts
-tools/docx_text.txt
-tools/*.docx
-
-# java build output
-*.class
-tmp/
-
-# os / editor
-Thumbs.db
+.env
+.env.local
 .DS_Store
-.vscode/
-.idea/
+Thumbs.db
+*.log
+.vercel/
+tools/.cache/

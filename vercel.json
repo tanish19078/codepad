@@ -3,6 +3,6 @@
   "outputDirectory": "public",
   "cleanUrls": true,
   "rewrites": [
-    { "source": "/api/questions", "destination": "/questions.json" }
+    { "source": "/api/questions", "destination": "/data/questions.json" }
   ]
 }

@@ -1,16 +1,23 @@
 {
-  "name": "forgejudge",
-  "version": "2.0.0",
-  "description": "ForgeJudge — Local Algorithmic & CSES / OOPS Multi-Language Test Execution Engine (93 Verified Problems)",
+  "name": "testsql",
+  "version": "3.0.0",
+  "description": "TestSQL — DBMS & MySQL 8.0 Practice Platform with Testpad-style Interface and Browser Storage",
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",
-    "test": "node tools/verify-bank.js",
-    "build:bank": "node tools/build-bank.js",
-    "parse": "node tools/parse.js"
+    "build:bank": "node tools/build-dbms-bank.js",
+    "test": "node tools/verify-dbms-bank.js"
   },
   "engines": {
     "node": ">=18"
   },
+  "keywords": [
+    "dbms",
+    "mysql",
+    "sql",
+    "practice",
+    "testpad",
+    "testsql"
+  ],
   "license": "MIT"
 }
