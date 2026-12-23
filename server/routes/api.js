@@ -1,16 +1,23 @@
 const fs = require('fs');
 const path = require('path');
-const { runCode, judgeSubmission, detectToolchains } = require('../services/local-runner');
+const { runCustomSql, judgeSqlQuestion } = require('../services/mysql-runner');
 
-const QUESTIONS_PATH = path.join(__dirname, '..', '..', 'public', 'questions.json');
+const BANK_PATH = path.join(__dirname, '..', '..', 'public', 'data', 'questions.json');
 
-function getQuestions() {
+let cachedBank = null;
+let cachedMtime = 0;
+
+function loadBank() {
   try {
-    const raw = fs.readFileSync(QUESTIONS_PATH, 'utf8');
-    return JSON.parse(raw);
+    const stat = fs.statSync(BANK_PATH);
+    if (!cachedBank || stat.mtimeMs !== cachedMtime) {
+      cachedBank = JSON.parse(fs.readFileSync(BANK_PATH, 'utf8'));
+      cachedMtime = stat.mtimeMs;
+    }
+    return cachedBank;
   } catch (err) {
-    console.error('[api] failed to load questions.json:', err.message);
-    return [];
+    console.error('[testsql-api] failed to load questions.json:', err.message);
+    return { meta: { total: 0, codingCount: 0, mcqCount: 0 }, topics: [], questions: [] };
   }
 }
 
@@ -27,7 +34,7 @@ function readJsonBody(req) {
     req.on('end', () => {
       try {
         resolve(body ? JSON.parse(body.replace(/^\uFEFF/, '')) : {});
-      } catch (err) {
+      } catch {
         reject(new Error('Invalid JSON body'));
       }
     });
@@ -44,80 +51,78 @@ async function handleApi(req, res) {
   const urlPath = req.url.split('?')[0];
 
   if (req.method === 'GET' && urlPath === '/api/health') {
-    const questions = getQuestions();
-    const toolchains = detectToolchains();
+    const bank = loadBank();
     sendJson(res, 200, {
       status: 'ok',
-      engine: 'ForgeJudge Local Execution Engine v2.0',
-      runner: 'local-jdk',
-      toolchains,
-      problemCount: questions.length,
+      app: 'TestSQL',
+      version: '3.0.0',
+      engine: process.env.MYSQL_LOCAL_CMD || process.env.MYSQL_HOST ? 'mysql-local' : 'mysql-8.0-paiza',
+      totalQuestions: bank.questions ? bank.questions.length : 0,
+      codingCount: bank.meta?.codingCount || 0,
+      mcqCount: bank.meta?.mcqCount || 0,
     });
     return;
   }
 
   if (req.method === 'GET' && urlPath === '/api/questions') {
-    sendJson(res, 200, getQuestions());
+    sendJson(res, 200, loadBank());
     return;
   }
 
-  if (req.method === 'POST' && urlPath === '/api/run') {
+  if (req.method === 'POST' && urlPath === '/api/sql/run') {
     const body = await readJsonBody(req);
-    if (typeof body.code !== 'string' || !body.code.trim()) {
-      sendJson(res, 400, { error: 'Missing code' });
+    const code = typeof body.code === 'string' ? body.code : '';
+    if (!code.trim()) {
+      sendJson(res, 400, { error: 'Missing SQL code' });
       return;
     }
-    const language = body.language || 'java';
 
-    // Support running a batch of custom testcases in one compile
-    if (Array.isArray(body.testcases) && body.testcases.length > 0) {
-      const batchResult = await judgeSubmission({
-        code: body.code,
-        language,
-        testcases: body.testcases,
+    if (body.custom) {
+      const result = await runCustomSql({
+        headCode: typeof body.headCode === 'string' ? body.headCode : '',
+        code,
       });
-      sendJson(res, 200, batchResult);
+      sendJson(res, 200, result);
       return;
     }
 
-    const result = await runCode({
-      code: body.code,
-      stdin: body.stdin || '',
-      language,
-    });
+    const bank = loadBank();
+    const question = (bank.questions || []).find(q => String(q.id) === String(body.questionId));
+    if (!question) {
+      const result = await runCustomSql({
+        headCode: typeof body.headCode === 'string' ? body.headCode : '',
+        code,
+      });
+      sendJson(res, 200, result);
+      return;
+    }
+
+    const result = await judgeSqlQuestion({ question, code, runAll: false });
     sendJson(res, 200, result);
     return;
   }
 
-  if (req.method === 'POST' && urlPath === '/api/submit') {
+  if (req.method === 'POST' && urlPath === '/api/sql/submit') {
     const body = await readJsonBody(req);
-    const questions = getQuestions();
-    const question = questions.find(q => q.id === Number(body.questionId));
+    const code = typeof body.code === 'string' ? body.code : '';
+    if (!code.trim()) {
+      sendJson(res, 400, { error: 'Missing SQL code' });
+      return;
+    }
+
+    const bank = loadBank();
+    const question = (bank.questions || []).find(q => String(q.id) === String(body.questionId));
     if (!question) {
       sendJson(res, 404, { error: 'Unknown questionId' });
       return;
     }
-    if (typeof body.code !== 'string' || !body.code.trim()) {
-      sendJson(res, 400, { error: 'Missing code' });
-      return;
-    }
 
-    const language = body.language || 'java';
-    const testcases = Array.isArray(question.testcases) && question.testcases.length
-      ? question.testcases
-      : [{ label: 'Sample Case 1', input: question.sampleInput, expected: question.sampleOutput }];
-
-    const summary = await judgeSubmission({
-      code: body.code,
-      language,
-      testcases,
-    });
-
-    sendJson(res, 200, summary);
+    const result = await judgeSqlQuestion({ question, code, runAll: true });
+    sendJson(res, 200, result);
     return;
   }
 
   sendJson(res, 404, { error: 'Not found' });
 }
 
-module.exports = { handleApi };
+module.exports = { handleApi, loadBank };
