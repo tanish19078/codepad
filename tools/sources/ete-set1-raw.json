@@ -1,0 +1,1007 @@
+{
+  "set": 1,
+  "title": "DBMS Practice Assignment - CSE & CSE AI & AIFT 2025 Batch - Set 1",
+  "testUrl": "https://exam.testpad.chitkara.edu.in/test/49cdd43f",
+  "testCode": "7546",
+  "total": 55,
+  "codingCount": 45,
+  "mcqCount": 10,
+  "questions": [
+    {
+      "sr": 1,
+      "questionId": "6b223d98332ab9b1cba948e4",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948e4",
+      "title": "ETE PQ21",
+      "type": "Coding",
+      "statementMarkdown": "A data analyst joins ShopSmart. Create the user 'analyst'@'localhost' with the password 'Analyst#123' (use CREATE USER IF NOT EXISTS). Give this user the SELECT privilege on the table products and, only on the column price of products, the UPDATE privilege.",
+      "headCode": "DROP USER IF EXISTS 'analyst'@'localhost';\nDROP TABLE IF EXISTS products;\n\nCREATE TABLE products (\n  product_id INT PRIMARY KEY,\n  product_name VARCHAR(30) NOT NULL,\n  category VARCHAR(20) NOT NULL,\n  price DECIMAL(10,2) NOT NULL,\n  stock INT NOT NULL\n);\n\nINSERT INTO products VALUES\n  (1,'Keyboard','Accessories',1200,50),\n  (2,'Mouse','Accessories',600,80),\n  (3,'Monitor','Display',9500,10),\n  (4,'Webcam','Accessories',3000,5),\n  (5,'Pen Drive','Storage',450,100),\n  (6,'Laptop','Computers',55000,7);",
+      "tailCode": "",
+      "headLineCount": 18,
+      "headAceLines": 18,
+      "options": [],
+      "images": [],
+      "screenshotPath": "C:\\Users\\Tanish Singla\\.t3\\userdata\\browser-artifacts\\browser-screenshot-exam-testpad-chitkara-edu-in-mxzv9rcw-6d63d78d.png",
+      "set": 1
+    },
+    {
+      "sr": 2,
+      "questionId": "6b223d98332ab9b1cba94895",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba94895",
+      "title": "Practice MCQ2",
+      "type": "MCQ",
+      "infoText": "Choose any one",
+      "statementMarkdown": "In MySQL, which statement inserts a row, but updates the existing row if the PRIMARY KEY already exists?",
+      "headCode": "",
+      "tailCode": "",
+      "options": [
+        {
+          "label": "A",
+          "markdown": "REPLACE ONLY INTO ..."
+        },
+        {
+          "label": "B",
+          "markdown": "INSERT IGNORE INTO ..."
+        },
+        {
+          "label": "C",
+          "markdown": "INSERT INTO ... ON DUPLICATE KEY UPDATE ..."
+        },
+        {
+          "label": "D",
+          "markdown": "UPSERT INTO ..."
+        }
+      ],
+      "images": [],
+      "screenshotPath": "C:\\Users\\Tanish Singla\\.t3\\userdata\\browser-artifacts\\browser-screenshot-exam-testpad-chitkara-edu-in-mxzv9d5d-09f68761.png",
+      "set": 1
+    },
+    {
+      "sr": 3,
+      "questionId": "6b223d98332ab9b1cba948f6",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948f6",
+      "title": "ETE PQ30",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Create the procedure sp_scope_demo(). In the outer BEGIN ... END declare x INT DEFAULT 10. Inside it open an inner BEGIN ... END block that declares its own x INT DEFAULT 20 and stores that x in the session variable @inner_x. After the inner block ends, store x in @outer_x. Call the procedure and show both session variables.",
+      "headCode": "DROP PROCEDURE IF EXISTS sp_scope_demo;",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 4,
+      "questionId": "6b223d98332ab9b1cba948ac",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948ac",
+      "title": "ETE PQ3",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Create a table feedback(feedback_id INT, customer_id INT, product_id INT, comments VARCHAR(200)) without any constraint. Then use ALTER TABLE to make feedback_id the primary key and add two named foreign keys: fk_fb_cust (customer_id references customers) and fk_fb_prod (product_id references products).",
+      "headCode": "DROP TABLE IF EXISTS feedback;\nDROP TABLE IF EXISTS products;\nDROP TABLE IF EXISTS customers;\n\nCREATE TABLE customers (\n  customer_id INT PRIMARY KEY,\n  customer_name VARCHAR(40) NOT NULL,\n  city VARCHAR(20) NOT NULL\n);\n\nINSERT INTO customers VALUES\n  (1,'Aman Traders','Mohali'),\n  (2,'Bhatia Stores','Delhi'),\n  (3,'Kapoor and Co','Pune'),\n  (4,'Dhillon Mart','Mohali'),\n  (5,'Singla Sons','Delhi');\n\nCREATE TABLE products (\n  product_id INT PRIMARY KEY,\n  product_name VARCHAR(30) NOT NULL,\n  category VARCHAR(20) NOT NULL,\n  price DECIMAL(10,2) NOT NULL,\n  stock INT NOT NULL\n);\n\nINSERT INTO products VALUES\n  (1,'Keyboard','Accessories',1200,50),\n  (2,'Mouse','Accessories',600,80),\n  (3,'Monitor','Display',9500,10),\n  (4,'Webcam','Accessories',3000,5),\n  (5,'Pen Drive','Storage',450,100),\n  (6,'Laptop','Computers',55000,7);",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 5,
+      "questionId": "6b223d98332ab9b1cba94908",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba94908",
+      "title": "ETE PQ34",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Create sp_payroll_total(IN p_dept INT, OUT p_total DECIMAL(12,2)). Use a cursor that reads the salaries of the department one by one and add them up in a loop (do not use SUM). End the loop with a CONTINUE HANDLER FOR NOT FOUND. Test with department 20.",
+      "headCode": "DROP PROCEDURE IF EXISTS sp_payroll_total;\nDROP TABLE IF EXISTS employees;\nDROP TABLE IF EXISTS departments;\n\nCREATE TABLE departments (\n  dept_id INT PRIMARY KEY,\n  dept_name VARCHAR(30) NOT NULL,\n  location VARCHAR(20) NOT NULL\n);\n\nINSERT INTO departments VALUES\n  (10,'Sales','Delhi'),\n  (20,'IT','Mohali'),\n  (30,'HR','Pune'),\n  (40,'Finance','Delhi'),\n  (50,'Legal','Mohali');\n\nCREATE TABLE employees (\n  emp_id INT PRIMARY KEY,\n  emp_name VARCHAR(40) NOT NULL,\n  dept_id INT NULL,\n  salary DECIMAL(10,2) NOT NULL,\n  hire_date DATE NOT NULL,\n  city VARCHAR(20) NOT NULL,\n  FOREIGN KEY (dept_id) REFERENCES departments(dept_id)\n);\n\nINSERT INTO employees VALUES\n  (101,'Aman',  10,45000,'2021-03-15','Mohali'),\n  (102,'Riya',  10,52000,'2020-07-01','Delhi'),\n  (103,'Karan', 20,75000,'2019-01-10','Mohali'),\n  (104,'Neha',  20,68000,'2022-05-20','Pune'),\n  (105,'Vikas', 20,82000,'2018-11-05','Delhi'),\n  (106,'Simran',30,39000,'2023-02-14','Pune'),\n  (107,'Arjun', 30,41000,'2021-09-09','Mohali'),\n  (108,'Pooja', 40,58000,'2020-12-12','Delhi'),\n  (109,'Rohit', 40,61000,'2019-06-30','Mohali'),\n  (110,'Isha',NULL,48000,'2023-08-01','Pune');",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 6,
+      "questionId": "6b223d98332ab9b1cba948ea",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948ea",
+      "title": "ETE PQ24",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Create a view v_sales_staff with emp_id, emp_name, salary and dept_id of the Sales department (dept_id 10) WITH CHECK OPTION. Through the view, increase the salary of employee 102 by 2000. Then show the salaries of the Sales employees from the base table employees (emp_id, salary, ordered by emp_id).",
+      "headCode": "DROP VIEW IF EXISTS v_sales_staff;\nDROP TABLE IF EXISTS employees;\nDROP TABLE IF EXISTS departments;\n\nCREATE TABLE departments (\n  dept_id INT PRIMARY KEY,\n  dept_name VARCHAR(30) NOT NULL,\n  location VARCHAR(20) NOT NULL\n);\n\nINSERT INTO departments VALUES\n  (10,'Sales','Delhi'),\n  (20,'IT','Mohali'),\n  (30,'HR','Pune'),\n  (40,'Finance','Delhi'),\n  (50,'Legal','Mohali');\n\nCREATE TABLE employees (\n  emp_id INT PRIMARY KEY,\n  emp_name VARCHAR(40) NOT NULL,\n  dept_id INT NULL,\n  salary DECIMAL(10,2) NOT NULL,\n  hire_date DATE NOT NULL,\n  city VARCHAR(20) NOT NULL,\n  FOREIGN KEY (dept_id) REFERENCES departments(dept_id)\n);\n\nINSERT INTO employees VALUES\n  (101,'Aman',  10,45000,'2021-03-15','Mohali'),\n  (102,'Riya',  10,52000,'2020-07-01','Delhi'),\n  (103,'Karan', 20,75000,'2019-01-10','Mohali'),\n  (104,'Neha',  20,68000,'2022-05-20','Pune'),\n  (105,'Vikas', 20,82000,'2018-11-05','Delhi'),\n  (106,'Simran',30,39000,'2023-02-14','Pune'),\n  (107,'Arjun', 30,41000,'2021-09-09','Mohali'),\n  (108,'Pooja', 40,58000,'2020-12-12','Delhi'),\n  (109,'Rohit', 40,61000,'2019-06-30','Mohali'),\n  (110,'Isha',NULL,48000,'2023-08-01','Pune');",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 7,
+      "questionId": "6b223d98332ab9b1cba948f0",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948f0",
+      "title": "ETE PQ27",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "emp_dept_flat has the key emp_id. Dependencies: emp_id -> emp_name, dept_id and dept_id -> dept_name, dept_location (transitive). Decompose into 3NF: dept_n(dept_id PRIMARY KEY, dept_name, dept_location) and emp_n3(emp_id PRIMARY KEY, emp_name, dept_id) with a foreign key. Fill both with INSERT ... SELECT.",
+      "headCode": "DROP TABLE IF EXISTS emp_n3;\nDROP TABLE IF EXISTS dept_n;\nDROP TABLE IF EXISTS emp_dept_flat;\nDROP TABLE IF EXISTS employees;\nDROP TABLE IF EXISTS departments;\n\nCREATE TABLE departments (\n  dept_id INT PRIMARY KEY,\n  dept_name VARCHAR(30) NOT NULL,\n  location VARCHAR(20) NOT NULL\n);\n\nINSERT INTO departments VALUES\n  (10,'Sales','Delhi'),\n  (20,'IT','Mohali'),\n  (30,'HR','Pune'),\n  (40,'Finance','Delhi'),\n  (50,'Legal','Mohali');\n\nCREATE TABLE employees (\n  emp_id INT PRIMARY KEY,\n  emp_name VARCHAR(40) NOT NULL,\n  dept_id INT NULL,\n  salary DECIMAL(10,2) NOT NULL,\n  hire_date DATE NOT NULL,\n  city VARCHAR(20) NOT NULL,\n  FOREIGN KEY (dept_id) REFERENCES departments(dept_id)\n);\n\nINSERT INTO employees VALUES\n  (101,'Aman',  10,45000,'2021-03-15','Mohali'),\n  (102,'Riya',  10,52000,'2020-07-01','Delhi'),\n  (103,'Karan', 20,75000,'2019-01-10','Mohali'),\n  (104,'Neha',  20,68000,'2022-05-20','Pune'),\n  (105,'Vikas', 20,82000,'2018-11-05','Delhi'),\n  (106,'Simran',30,39000,'2023-02-14','Pune'),\n  (107,'Arjun', 30,41000,'2021-09-09','Mohali'),\n  (108,'Pooja', 40,58000,'2020-12-12','Delhi'),\n  (109,'Rohit', 40,61000,'2019-06-30','Mohali'),\n  (110,'Isha',NULL,48000,'2023-08-01','Pune');\n\nCREATE TABLE emp_dept_flat (\n  emp_id INT PRIMARY KEY,\n  emp_name VARCHAR(30),\n  dept_id INT,\n  dept_name VARCHAR(30),\n  dept_location VARCHAR(20)\n);\n\nINSERT INTO emp_dept_flat VALUES\n  (1,'Aman',10,'Sales','Delhi'),\n  (2,'Riya',10,'Sales','Delhi'),\n  (3,'Karan',20,'IT','Mohali'),\n  (4,'Neha',20,'IT','Mohali'),\n  (5,'Simran',30,'HR','Pune');",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 8,
+      "questionId": "6b223d98332ab9b1cba94910",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba94910",
+      "title": "ETE PQ38",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Create sp_category_stats(IN p_category VARCHAR(20), OUT p_count INT, OUT p_min DECIMAL(10,2), OUT p_max DECIMAL(10,2), OUT p_avg DECIMAL(10,2)) returning the number of products, the lowest, highest and average price of a category. Call it for 'Accessories'.",
+      "headCode": "DROP PROCEDURE IF EXISTS sp_category_stats;\nDROP TABLE IF EXISTS products;\n\nCREATE TABLE products (\n  product_id INT PRIMARY KEY,\n  product_name VARCHAR(30) NOT NULL,\n  category VARCHAR(20) NOT NULL,\n  price DECIMAL(10,2) NOT NULL,\n  stock INT NOT NULL\n);\n\nINSERT INTO products VALUES\n  (1,'Keyboard','Accessories',1200,50),\n  (2,'Mouse','Accessories',600,80),\n  (3,'Monitor','Display',9500,10),\n  (4,'Webcam','Accessories',3000,5),\n  (5,'Pen Drive','Storage',450,100),\n  (6,'Laptop','Computers',55000,7);",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 9,
+      "questionId": "6b223d98332ab9b1cba948ca",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948ca",
+      "title": "ETE PQ13",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Show every order with the customer's name: order_id, customer_name, order_date and status, ordered by order_id.",
+      "headCode": "DROP TABLE IF EXISTS orders;\nDROP TABLE IF EXISTS customers;\n\nCREATE TABLE customers (\n  customer_id INT PRIMARY KEY,\n  customer_name VARCHAR(40) NOT NULL,\n  city VARCHAR(20) NOT NULL\n);\n\nINSERT INTO customers VALUES\n  (1,'Aman Traders','Mohali'),\n  (2,'Bhatia Stores','Delhi'),\n  (3,'Kapoor and Co','Pune'),\n  (4,'Dhillon Mart','Mohali'),\n  (5,'Singla Sons','Delhi');\n\nCREATE TABLE orders (\n  order_id INT PRIMARY KEY,\n  customer_id INT NOT NULL,\n  order_date DATE NOT NULL,\n  status VARCHAR(12) NOT NULL,\n  FOREIGN KEY (customer_id) REFERENCES customers(customer_id)\n);\n\nINSERT INTO orders VALUES\n  (1001,1,'2026-10-01','Delivered'),\n  (1002,2,'2026-10-03','Delivered'),\n  (1003,1,'2026-10-05','Cancelled'),\n  (1004,3,'2026-10-09','Delivered'),\n  (1005,4,'2026-10-12','Pending'),\n  (1006,2,'2026-10-15','Delivered');",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 10,
+      "questionId": "6b223d98332ab9b1cba948e8",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948e8",
+      "title": "ETE PQ23",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Create a view v_dept_payroll with dept_name, emp_count (number of employees) and total_salary (sum of salaries) for every department that has at least one employee. Then show the departments whose total_salary is more than 100000, highest first.",
+      "headCode": "DROP VIEW IF EXISTS v_dept_payroll;\nDROP TABLE IF EXISTS employees;\nDROP TABLE IF EXISTS departments;\n\nCREATE TABLE departments (\n  dept_id INT PRIMARY KEY,\n  dept_name VARCHAR(30) NOT NULL,\n  location VARCHAR(20) NOT NULL\n);\n\nINSERT INTO departments VALUES\n  (10,'Sales','Delhi'),\n  (20,'IT','Mohali'),\n  (30,'HR','Pune'),\n  (40,'Finance','Delhi'),\n  (50,'Legal','Mohali');\n\nCREATE TABLE employees (\n  emp_id INT PRIMARY KEY,\n  emp_name VARCHAR(40) NOT NULL,\n  dept_id INT NULL,\n  salary DECIMAL(10,2) NOT NULL,\n  hire_date DATE NOT NULL,\n  city VARCHAR(20) NOT NULL,\n  FOREIGN KEY (dept_id) REFERENCES departments(dept_id)\n);\n\nINSERT INTO employees VALUES\n  (101,'Aman',  10,45000,'2021-03-15','Mohali'),\n  (102,'Riya',  10,52000,'2020-07-01','Delhi'),\n  (103,'Karan', 20,75000,'2019-01-10','Mohali'),\n  (104,'Neha',  20,68000,'2022-05-20','Pune'),\n  (105,'Vikas', 20,82000,'2018-11-05','Delhi'),\n  (106,'Simran',30,39000,'2023-02-14','Pune'),\n  (107,'Arjun', 30,41000,'2021-09-09','Mohali'),\n  (108,'Pooja', 40,58000,'2020-12-12','Delhi'),\n  (109,'Rohit', 40,61000,'2019-06-30','Mohali'),\n  (110,'Isha',NULL,48000,'2023-08-01','Pune');",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 11,
+      "questionId": "6b223d98332ab9b1cba94912",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba94912",
+      "title": "ETE PQ39",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Create sp_place_order(IN p_customer INT, IN p_product INT, IN p_qty INT, OUT p_order_id INT). The new order_id is the current maximum order_id plus 1. Insert the order (today's date is not needed: use the fixed date '2026-11-01' and status 'Pending'), insert the order item and reduce the product stock by p_qty. Call it for customer 5, product 2, quantity 10, then show the new order id, the new stock of the product and the new order row.",
+      "headCode": "DROP PROCEDURE IF EXISTS sp_place_order;\nDROP TABLE IF EXISTS order_items;\nDROP TABLE IF EXISTS orders;\nDROP TABLE IF EXISTS products;\nDROP TABLE IF EXISTS customers;\n\nCREATE TABLE customers (\n  customer_id INT PRIMARY KEY,\n  customer_name VARCHAR(40) NOT NULL,\n  city VARCHAR(20) NOT NULL\n);\n\nINSERT INTO customers VALUES\n  (1,'Aman Traders','Mohali'),\n  (2,'Bhatia Stores','Delhi'),\n  (3,'Kapoor and Co','Pune'),\n  (4,'Dhillon Mart','Mohali'),\n  (5,'Singla Sons','Delhi');\n\nCREATE TABLE products (\n  product_id INT PRIMARY KEY,\n  product_name VARCHAR(30) NOT NULL,\n  category VARCHAR(20) NOT NULL,\n  price DECIMAL(10,2) NOT NULL,\n  stock INT NOT NULL\n);\n\nINSERT INTO products VALUES\n  (1,'Keyboard','Accessories',1200,50),\n  (2,'Mouse','Accessories',600,80),\n  (3,'Monitor','Display',9500,10),\n  (4,'Webcam','Accessories',3000,5),\n  (5,'Pen Drive','Storage',450,100),\n  (6,'Laptop','Computers',55000,7);\n\nCREATE TABLE orders (\n  order_id INT PRIMARY KEY,\n  customer_id INT NOT NULL,\n  order_date DATE NOT NULL,\n  status VARCHAR(12) NOT NULL,\n  FOREIGN KEY (customer_id) REFERENCES customers(customer_id)\n);\n\nINSERT INTO orders VALUES\n  (1001,1,'2026-10-01','Delivered'),\n  (1002,2,'2026-10-03','Delivered'),\n  (1003,1,'2026-10-05','Cancelled'),\n  (1004,3,'2026-10-09','Delivered'),\n  (1005,4,'2026-10-12','Pending'),\n  (1006,2,'2026-10-15','Delivered');\n\nCREATE TABLE order_items (\n  order_id INT NOT NULL,\n  product_id INT NOT NULL,\n  qty INT NOT NULL,\n  PRIMARY KEY (order_id, product_id),\n  FOREIGN KEY (order_id) REFERENCES orders(order_id),\n  FOREIGN KEY (product_id) REFERENCES products(product_id)\n);\n\nINSERT INTO order_items VALUES\n  (1001,1,2),\n  (1001,2,5),\n  (1002,3,2),\n  (1003,4,1),\n  (1003,5,4),\n  (1004,3,1),\n  (1004,1,3),\n  (1004,2,2),\n  (1005,2,10),\n  (1006,3,1),\n  (1006,4,2);",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 12,
+      "questionId": "6b223d98332ab9b1cba948cc",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948cc",
+      "title": "ETE PQ14",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Marketing wants to send a coupon to customers who have not placed a single order. Show customer_id and customer_name of such customers using a LEFT JOIN.",
+      "headCode": "DROP TABLE IF EXISTS orders;\nDROP TABLE IF EXISTS customers;\n\nCREATE TABLE customers (\n  customer_id INT PRIMARY KEY,\n  customer_name VARCHAR(40) NOT NULL,\n  city VARCHAR(20) NOT NULL\n);\n\nINSERT INTO customers VALUES\n  (1,'Aman Traders','Mohali'),\n  (2,'Bhatia Stores','Delhi'),\n  (3,'Kapoor and Co','Pune'),\n  (4,'Dhillon Mart','Mohali'),\n  (5,'Singla Sons','Delhi');\n\nCREATE TABLE orders (\n  order_id INT PRIMARY KEY,\n  customer_id INT NOT NULL,\n  order_date DATE NOT NULL,\n  status VARCHAR(12) NOT NULL,\n  FOREIGN KEY (customer_id) REFERENCES customers(customer_id)\n);\n\nINSERT INTO orders VALUES\n  (1001,1,'2026-10-01','Delivered'),\n  (1002,2,'2026-10-03','Delivered'),\n  (1003,1,'2026-10-05','Cancelled'),\n  (1004,3,'2026-10-09','Delivered'),\n  (1005,4,'2026-10-12','Pending'),\n  (1006,2,'2026-10-15','Delivered');",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 13,
+      "questionId": "6b223d98332ab9b1cba948b0",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948b0",
+      "title": "ETE PQ5",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "The IT department (dept_id 20) gets a 10 percent raise, but only employees who currently earn less than 80000. Write the UPDATE.",
+      "headCode": "DROP TABLE IF EXISTS employees;\nDROP TABLE IF EXISTS departments;\n\nCREATE TABLE departments (\n  dept_id INT PRIMARY KEY,\n  dept_name VARCHAR(30) NOT NULL,\n  location VARCHAR(20) NOT NULL\n);\n\nINSERT INTO departments VALUES\n  (10,'Sales','Delhi'),\n  (20,'IT','Mohali'),\n  (30,'HR','Pune'),\n  (40,'Finance','Delhi'),\n  (50,'Legal','Mohali');\n\nCREATE TABLE employees (\n  emp_id INT PRIMARY KEY,\n  emp_name VARCHAR(40) NOT NULL,\n  dept_id INT NULL,\n  salary DECIMAL(10,2) NOT NULL,\n  hire_date DATE NOT NULL,\n  city VARCHAR(20) NOT NULL,\n  FOREIGN KEY (dept_id) REFERENCES departments(dept_id)\n);\n\nINSERT INTO employees VALUES\n  (101,'Aman',  10,45000,'2021-03-15','Mohali'),\n  (102,'Riya',  10,52000,'2020-07-01','Delhi'),\n  (103,'Karan', 20,75000,'2019-01-10','Mohali'),\n  (104,'Neha',  20,68000,'2022-05-20','Pune'),\n  (105,'Vikas', 20,82000,'2018-11-05','Delhi'),\n  (106,'Simran',30,39000,'2023-02-14','Pune'),\n  (107,'Arjun', 30,41000,'2021-09-09','Mohali'),\n  (108,'Pooja', 40,58000,'2020-12-12','Delhi'),\n  (109,'Rohit', 40,61000,'2019-06-30','Mohali'),\n  (110,'Isha',NULL,48000,'2023-08-01','Pune');",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 14,
+      "questionId": "6b223d98332ab9b1cba948d4",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948d4",
+      "title": "ETE PQ18",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Show emp_name, dept_id and salary of employees who earn more than the average salary of their own department (correlated subquery). Order by emp_id.",
+      "headCode": "DROP TABLE IF EXISTS employees;\nDROP TABLE IF EXISTS departments;\n\nCREATE TABLE departments (\n  dept_id INT PRIMARY KEY,\n  dept_name VARCHAR(30) NOT NULL,\n  location VARCHAR(20) NOT NULL\n);\n\nINSERT INTO departments VALUES\n  (10,'Sales','Delhi'),\n  (20,'IT','Mohali'),\n  (30,'HR','Pune'),\n  (40,'Finance','Delhi'),\n  (50,'Legal','Mohali');\n\nCREATE TABLE employees (\n  emp_id INT PRIMARY KEY,\n  emp_name VARCHAR(40) NOT NULL,\n  dept_id INT NULL,\n  salary DECIMAL(10,2) NOT NULL,\n  hire_date DATE NOT NULL,\n  city VARCHAR(20) NOT NULL,\n  FOREIGN KEY (dept_id) REFERENCES departments(dept_id)\n);\n\nINSERT INTO employees VALUES\n  (101,'Aman',  10,45000,'2021-03-15','Mohali'),\n  (102,'Riya',  10,52000,'2020-07-01','Delhi'),\n  (103,'Karan', 20,75000,'2019-01-10','Mohali'),\n  (104,'Neha',  20,68000,'2022-05-20','Pune'),\n  (105,'Vikas', 20,82000,'2018-11-05','Delhi'),\n  (106,'Simran',30,39000,'2023-02-14','Pune'),\n  (107,'Arjun', 30,41000,'2021-09-09','Mohali'),\n  (108,'Pooja', 40,58000,'2020-12-12','Delhi'),\n  (109,'Rohit', 40,61000,'2019-06-30','Mohali'),\n  (110,'Isha',NULL,48000,'2023-08-01','Pune');",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 15,
+      "questionId": "6b223d98332ab9b1cba9490e",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba9490e",
+      "title": "ETE PQ37",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Create sp_order_count(IN p_customer INT, OUT p_count INT) that returns how many orders (all statuses) the customer has placed. Call it for customer 1 and for customer 5 and display both results.",
+      "headCode": "DROP PROCEDURE IF EXISTS sp_order_count;\nDROP TABLE IF EXISTS orders;\nDROP TABLE IF EXISTS customers;\n\nCREATE TABLE customers (\n  customer_id INT PRIMARY KEY,\n  customer_name VARCHAR(40) NOT NULL,\n  city VARCHAR(20) NOT NULL\n);\n\nINSERT INTO customers VALUES\n  (1,'Aman Traders','Mohali'),\n  (2,'Bhatia Stores','Delhi'),\n  (3,'Kapoor and Co','Pune'),\n  (4,'Dhillon Mart','Mohali'),\n  (5,'Singla Sons','Delhi');\n\nCREATE TABLE orders (\n  order_id INT PRIMARY KEY,\n  customer_id INT NOT NULL,\n  order_date DATE NOT NULL,\n  status VARCHAR(12) NOT NULL,\n  FOREIGN KEY (customer_id) REFERENCES customers(customer_id)\n);\n\nINSERT INTO orders VALUES\n  (1001,1,'2026-10-01','Delivered'),\n  (1002,2,'2026-10-03','Delivered'),\n  (1003,1,'2026-10-05','Cancelled'),\n  (1004,3,'2026-10-09','Delivered'),\n  (1005,4,'2026-10-12','Pending'),\n  (1006,2,'2026-10-15','Delivered');",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 16,
+      "questionId": "6b223d98332ab9b1cba9489c",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba9489c",
+      "title": "Practice MCQ9",
+      "type": "MCQ",
+      "infoText": "Choose any one",
+      "statementMarkdown": "A table has the composite key (student_id, course_id) and the column student_name depends only on student_id. Which normal form is violated?",
+      "headCode": "",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [
+        {
+          "label": "A",
+          "markdown": "2NF"
+        },
+        {
+          "label": "B",
+          "markdown": "3NF"
+        },
+        {
+          "label": "C",
+          "markdown": "1NF"
+        },
+        {
+          "label": "D",
+          "markdown": "BCNF is fine and no form is violated"
+        }
+      ],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 17,
+      "questionId": "6b223d98332ab9b1cba9489d",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba9489d",
+      "title": "Practice MCQ10",
+      "type": "MCQ",
+      "infoText": "Choose any one",
+      "statementMarkdown": "Why do we write DELIMITER $$ before creating a stored procedure in MySQL Workbench?",
+      "headCode": "",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [
+        {
+          "label": "A",
+          "markdown": "To protect the procedure with a password"
+        },
+        {
+          "label": "B",
+          "markdown": "To make the procedure run faster"
+        },
+        {
+          "label": "C",
+          "markdown": "To declare a variable"
+        },
+        {
+          "label": "D",
+          "markdown": "So that the semicolons inside the procedure body do not end the CREATE statement"
+        }
+      ],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 18,
+      "questionId": "6b223d98332ab9b1cba948c6",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948c6",
+      "title": "ETE PQ11",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Show dept_id, number of employees (emp_count) and average salary (avg_salary, 2 decimals) for every department whose average salary is more than 55000. Employees without department must be ignored. Highest average first.",
+      "headCode": "DROP TABLE IF EXISTS employees;\nDROP TABLE IF EXISTS departments;\n\nCREATE TABLE departments (\n  dept_id INT PRIMARY KEY,\n  dept_name VARCHAR(30) NOT NULL,\n  location VARCHAR(20) NOT NULL\n);\n\nINSERT INTO departments VALUES\n  (10,'Sales','Delhi'),\n  (20,'IT','Mohali'),\n  (30,'HR','Pune'),\n  (40,'Finance','Delhi'),\n  (50,'Legal','Mohali');\n\nCREATE TABLE employees (\n  emp_id INT PRIMARY KEY,\n  emp_name VARCHAR(40) NOT NULL,\n  dept_id INT NULL,\n  salary DECIMAL(10,2) NOT NULL,\n  hire_date DATE NOT NULL,\n  city VARCHAR(20) NOT NULL,\n  FOREIGN KEY (dept_id) REFERENCES departments(dept_id)\n);\n\nINSERT INTO employees VALUES\n  (101,'Aman',  10,45000,'2021-03-15','Mohali'),\n  (102,'Riya',  10,52000,'2020-07-01','Delhi'),\n  (103,'Karan', 20,75000,'2019-01-10','Mohali'),\n  (104,'Neha',  20,68000,'2022-05-20','Pune'),\n  (105,'Vikas', 20,82000,'2018-11-05','Delhi'),\n  (106,'Simran',30,39000,'2023-02-14','Pune'),\n  (107,'Arjun', 30,41000,'2021-09-09','Mohali'),\n  (108,'Pooja', 40,58000,'2020-12-12','Delhi'),\n  (109,'Rohit', 40,61000,'2019-06-30','Mohali'),\n  (110,'Isha',NULL,48000,'2023-08-01','Pune');",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 19,
+      "questionId": "6b223d98332ab9b1cba94924",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba94924",
+      "title": "ETE PQ43",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Create the trigger trg_products_bi BEFORE INSERT on products. It must remove spaces at the start and end of product_name (TRIM) and change a negative stock to 0 before the row is saved. Test: insert (7, '  Tablet  ', 'Computers', 20000, -5) and show the new row.",
+      "headCode": "DROP TRIGGER IF EXISTS trg_products_bi;\nDROP TABLE IF EXISTS products;\n\nCREATE TABLE products (\n  product_id INT PRIMARY KEY,\n  product_name VARCHAR(30) NOT NULL,\n  category VARCHAR(20) NOT NULL,\n  price DECIMAL(10,2) NOT NULL,\n  stock INT NOT NULL\n);\n\nINSERT INTO products VALUES\n  (1,'Keyboard','Accessories',1200,50),\n  (2,'Mouse','Accessories',600,80),\n  (3,'Monitor','Display',9500,10),\n  (4,'Webcam','Accessories',3000,5),\n  (5,'Pen Drive','Storage',450,100),\n  (6,'Laptop','Computers',55000,7);",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 20,
+      "questionId": "6b223d98332ab9b1cba94894",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba94894",
+      "title": "Practice MCQ 1",
+      "type": "MCQ",
+      "infoText": "Choose any one",
+      "statementMarkdown": "Which MySQL statement removes ALL rows of a table quickly, resets its AUTO_INCREMENT counter and keeps the table structure?",
+      "headCode": "",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [
+        {
+          "label": "A",
+          "markdown": "DELETE FROM emp;"
+        },
+        {
+          "label": "B",
+          "markdown": "TRUNCATE TABLE emp;"
+        },
+        {
+          "label": "C",
+          "markdown": "DROP TABLE emp;"
+        },
+        {
+          "label": "D",
+          "markdown": "ALTER TABLE emp DROP ROWS;"
+        }
+      ],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 21,
+      "questionId": "6b223d98332ab9b1cba948ee",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948ee",
+      "title": "ETE PQ26",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "project_assign_flat has the composite key (emp_id, project_id). Dependencies: (emp_id, project_id) -> hours; emp_id -> emp_name; project_id -> project_title. The last two are partial dependencies. Decompose to 2NF into: emp_n(emp_id PRIMARY KEY, emp_name), project_n(project_id PRIMARY KEY, project_title) and assignment(emp_id, project_id, hours) with COMPOSITE PRIMARY KEY (emp_id, project_id) and two foreign keys. Fill them with INSERT ... SELECT.",
+      "headCode": "DROP TABLE IF EXISTS assignment;\nDROP TABLE IF EXISTS project_n;\nDROP TABLE IF EXISTS emp_n;\nDROP TABLE IF EXISTS project_assign_flat;\n\nCREATE TABLE project_assign_flat (\n  emp_id INT,\n  project_id INT,\n  hours INT,\n  emp_name VARCHAR(30),\n  project_title VARCHAR(30),\n  PRIMARY KEY (emp_id, project_id)\n);\n\nINSERT INTO project_assign_flat VALUES\n  (101,1,20,'Aman','Website'),\n  (101,2,10,'Aman','Mobile App'),\n  (102,1,15,'Riya','Website'),\n  (103,2,25,'Karan','Mobile App'),\n  (103,3,5,'Karan','Data Lake');",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 22,
+      "questionId": "6b223d98332ab9b1cba948b6",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948b6",
+      "title": "ETE PQ8",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "The manager wants a quick look at the three most expensive products. Show product_name and price, most expensive first.",
+      "headCode": "DROP TABLE IF EXISTS products;\n\nCREATE TABLE products (\n  product_id INT PRIMARY KEY,\n  product_name VARCHAR(30) NOT NULL,\n  category VARCHAR(20) NOT NULL,\n  price DECIMAL(10,2) NOT NULL,\n  stock INT NOT NULL\n);\n\nINSERT INTO products VALUES\n  (1,'Keyboard','Accessories',1200,50),\n  (2,'Mouse','Accessories',600,80),\n  (3,'Monitor','Display',9500,10),\n  (4,'Webcam','Accessories',3000,5),\n  (5,'Pen Drive','Storage',450,100),\n  (6,'Laptop','Computers',55000,7);",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 23,
+      "questionId": "6b223d98332ab9b1cba9489b",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba9489b",
+      "title": "Practice MCQ8",
+      "type": "MCQ",
+      "infoText": "Choose any one",
+      "statementMarkdown": "What does WITH CHECK OPTION do in a view definition?",
+      "headCode": "",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [
+        {
+          "label": "A",
+          "markdown": "It stops INSERT or UPDATE through the view that creates rows the view cannot see"
+        },
+        {
+          "label": "B",
+          "markdown": "It copies the data of the view into a table"
+        },
+        {
+          "label": "C",
+          "markdown": "It makes the view read only"
+        },
+        {
+          "label": "D",
+          "markdown": "It speeds up the view"
+        }
+      ],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 24,
+      "questionId": "6b223d98332ab9b1cba9489a",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba9489a",
+      "title": "Practice MCQ7",
+      "type": "MCQ",
+      "infoText": "Choose any one",
+      "statementMarkdown": "Which command gives user amit read access to all tables of database school in MySQL?",
+      "headCode": "",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [
+        {
+          "label": "A",
+          "markdown": "GRANT READ ON school TO amit;"
+        },
+        {
+          "label": "B",
+          "markdown": "GRANT SELECT ON school.* TO 'amit'@'localhost';"
+        },
+        {
+          "label": "C",
+          "markdown": "ALLOW SELECT ON school.* TO 'amit'@'localhost';"
+        },
+        {
+          "label": "D",
+          "markdown": "GIVE SELECT ON school TO amit;"
+        }
+      ],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 25,
+      "questionId": "6b223d98332ab9b1cba948ce",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948ce",
+      "title": "ETE PQ15",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Show all employees with their department name AND all departments even if they have no employee, and employees even if they have no department. MySQL has no FULL JOIN, so combine a LEFT JOIN and a RIGHT JOIN with UNION. Columns: emp_name, dept_name. Order by dept_name, emp_name.",
+      "headCode": "DROP TABLE IF EXISTS employees;\nDROP TABLE IF EXISTS departments;\n\nCREATE TABLE departments (\n  dept_id INT PRIMARY KEY,\n  dept_name VARCHAR(30) NOT NULL,\n  location VARCHAR(20) NOT NULL\n);\n\nINSERT INTO departments VALUES\n  (10,'Sales','Delhi'),\n  (20,'IT','Mohali'),\n  (30,'HR','Pune'),\n  (40,'Finance','Delhi'),\n  (50,'Legal','Mohali');\n\nCREATE TABLE employees (\n  emp_id INT PRIMARY KEY,\n  emp_name VARCHAR(40) NOT NULL,\n  dept_id INT NULL,\n  salary DECIMAL(10,2) NOT NULL,\n  hire_date DATE NOT NULL,\n  city VARCHAR(20) NOT NULL,\n  FOREIGN KEY (dept_id) REFERENCES departments(dept_id)\n);\n\nINSERT INTO employees VALUES\n  (101,'Aman',  10,45000,'2021-03-15','Mohali'),\n  (102,'Riya',  10,52000,'2020-07-01','Delhi'),\n  (103,'Karan', 20,75000,'2019-01-10','Mohali'),\n  (104,'Neha',  20,68000,'2022-05-20','Pune'),\n  (105,'Vikas', 20,82000,'2018-11-05','Delhi'),\n  (106,'Simran',30,39000,'2023-02-14','Pune'),\n  (107,'Arjun', 30,41000,'2021-09-09','Mohali'),\n  (108,'Pooja', 40,58000,'2020-12-12','Delhi'),\n  (109,'Rohit', 40,61000,'2019-06-30','Mohali'),\n  (110,'Isha',NULL,48000,'2023-08-01','Pune');",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 26,
+      "questionId": "6b223d98332ab9b1cba94904",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba94904",
+      "title": "ETE PQ32",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Create sp_order_tier(IN p_total DECIMAL(10,2), OUT p_tier VARCHAR(10)) using a CASE statement: total >= 20000 gives 'Platinum', >= 10000 'Gold', >= 5000 'Silver', otherwise 'Basic'. Test with 25000, 12000, 5000 and 800.",
+      "headCode": "DROP PROCEDURE IF EXISTS sp_order_tier;",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 27,
+      "questionId": "6b223d98332ab9b1cba948b8",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948b8",
+      "title": "ETE PQ9",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "List the Delivered orders placed from 2026-10-03 to 2026-10-12 (both dates included). Show order_id, order_date and the date written like 09-Oct-2026 as formatted_date. Oldest order first.",
+      "headCode": "DROP TABLE IF EXISTS orders;\nDROP TABLE IF EXISTS customers;\n\nCREATE TABLE customers (\n  customer_id INT PRIMARY KEY,\n  customer_name VARCHAR(40) NOT NULL,\n  city VARCHAR(20) NOT NULL\n);\n\nINSERT INTO customers VALUES\n  (1,'Aman Traders','Mohali'),\n  (2,'Bhatia Stores','Delhi'),\n  (3,'Kapoor and Co','Pune'),\n  (4,'Dhillon Mart','Mohali'),\n  (5,'Singla Sons','Delhi');\n\nCREATE TABLE orders (\n  order_id INT PRIMARY KEY,\n  customer_id INT NOT NULL,\n  order_date DATE NOT NULL,\n  status VARCHAR(12) NOT NULL,\n  FOREIGN KEY (customer_id) REFERENCES customers(customer_id)\n);\n\nINSERT INTO orders VALUES\n  (1001,1,'2026-10-01','Delivered'),\n  (1002,2,'2026-10-03','Delivered'),\n  (1003,1,'2026-10-05','Cancelled'),\n  (1004,3,'2026-10-09','Delivered'),\n  (1005,4,'2026-10-12','Pending'),\n  (1006,2,'2026-10-15','Delivered');",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 28,
+      "questionId": "6b223d98332ab9b1cba94899",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba94899",
+      "title": "Practice MCQ6",
+      "type": "MCQ",
+      "infoText": "Choose any one",
+      "statementMarkdown": "Which statement about EXISTS is correct?",
+      "headCode": "",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [
+        {
+          "label": "A",
+          "markdown": "It returns TRUE only if the subquery returns exactly one row"
+        },
+        {
+          "label": "B",
+          "markdown": "It returns TRUE if the subquery returns at least one row"
+        },
+        {
+          "label": "C",
+          "markdown": "It can only be used with a non-correlated subquery"
+        },
+        {
+          "label": "D",
+          "markdown": "It returns the rows of the subquery"
+        }
+      ],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 29,
+      "questionId": "6b223d98332ab9b1cba948a8",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948a8",
+      "title": "ETE PQ1",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "ShopSmart wants to track its suppliers. Create a table suppliers with: supplier_id (integer, primary key, auto increment), supplier_name (up to 50 characters, must not be empty), phone (exactly 10 characters, no two suppliers may share a phone number), city (up to 20 characters, default 'Mohali') and rating (one decimal place, for example 4.5).",
+      "headCode": "DROP TABLE IF EXISTS suppliers;",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 30,
+      "questionId": "6b223d98332ab9b1cba948d8",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948d8",
+      "title": "ETE PQ20",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "(a) Customers who ordered BOTH a Keyboard and a Mouse (INTERSECT idea). (b) Customers who ordered a Monitor but NOT a Webcam (MINUS idea). Older MySQL versions have no INTERSECT/MINUS, so write both with IN / NOT IN. Show customer_name only; expected output shows (a) then (b).",
+      "headCode": "DROP TABLE IF EXISTS order_items;\nDROP TABLE IF EXISTS orders;\nDROP TABLE IF EXISTS products;\nDROP TABLE IF EXISTS customers;\n\nCREATE TABLE customers (\n  customer_id INT PRIMARY KEY,\n  customer_name VARCHAR(40) NOT NULL,\n  city VARCHAR(20) NOT NULL\n);\n\nINSERT INTO customers VALUES\n  (1,'Aman Traders','Mohali'),\n  (2,'Bhatia Stores','Delhi'),\n  (3,'Kapoor and Co','Pune'),\n  (4,'Dhillon Mart','Mohali'),\n  (5,'Singla Sons','Delhi');\n\nCREATE TABLE products (\n  product_id INT PRIMARY KEY,\n  product_name VARCHAR(30) NOT NULL,\n  category VARCHAR(20) NOT NULL,\n  price DECIMAL(10,2) NOT NULL,\n  stock INT NOT NULL\n);\n\nINSERT INTO products VALUES\n  (1,'Keyboard','Accessories',1200,50),\n  (2,'Mouse','Accessories',600,80),\n  (3,'Monitor','Display',9500,10),\n  (4,'Webcam','Accessories',3000,5),\n  (5,'Pen Drive','Storage',450,100),\n  (6,'Laptop','Computers',55000,7);\n\nCREATE TABLE orders (\n  order_id INT PRIMARY KEY,\n  customer_id INT NOT NULL,\n  order_date DATE NOT NULL,\n  status VARCHAR(12) NOT NULL,\n  FOREIGN KEY (customer_id) REFERENCES customers(customer_id)\n);\n\nINSERT INTO orders VALUES\n  (1001,1,'2026-10-01','Delivered'),\n  (1002,2,'2026-10-03','Delivered'),\n  (1003,1,'2026-10-05','Cancelled'),\n  (1004,3,'2026-10-09','Delivered'),\n  (1005,4,'2026-10-12','Pending'),\n  (1006,2,'2026-10-15','Delivered');\n\nCREATE TABLE order_items (\n  order_id INT NOT NULL,\n  product_id INT NOT NULL,\n  qty INT NOT NULL,\n  PRIMARY KEY (order_id, product_id),\n  FOREIGN KEY (order_id) REFERENCES orders(order_id),\n  FOREIGN KEY (product_id) REFERENCES products(product_id)\n);\n\nINSERT INTO order_items VALUES\n  (1001,1,2),\n  (1001,2,5),\n  (1002,3,2),\n  (1003,4,1),\n  (1003,5,4),\n  (1004,3,1),\n  (1004,1,3),\n  (1004,2,2),\n  (1005,2,10),\n  (1006,3,1),\n  (1006,4,2);",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 31,
+      "questionId": "6b223d98332ab9b1cba948d2",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948d2",
+      "title": "ETE PQ17",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Show the customer_name of customers who have ordered the product 'Monitor' in any order. Use IN with subqueries. Alphabetical order, no duplicates.",
+      "headCode": "DROP TABLE IF EXISTS order_items;\nDROP TABLE IF EXISTS orders;\nDROP TABLE IF EXISTS products;\nDROP TABLE IF EXISTS customers;\n\nCREATE TABLE customers (\n  customer_id INT PRIMARY KEY,\n  customer_name VARCHAR(40) NOT NULL,\n  city VARCHAR(20) NOT NULL\n);\n\nINSERT INTO customers VALUES\n  (1,'Aman Traders','Mohali'),\n  (2,'Bhatia Stores','Delhi'),\n  (3,'Kapoor and Co','Pune'),\n  (4,'Dhillon Mart','Mohali'),\n  (5,'Singla Sons','Delhi');\n\nCREATE TABLE products (\n  product_id INT PRIMARY KEY,\n  product_name VARCHAR(30) NOT NULL,\n  category VARCHAR(20) NOT NULL,\n  price DECIMAL(10,2) NOT NULL,\n  stock INT NOT NULL\n);\n\nINSERT INTO products VALUES\n  (1,'Keyboard','Accessories',1200,50),\n  (2,'Mouse','Accessories',600,80),\n  (3,'Monitor','Display',9500,10),\n  (4,'Webcam','Accessories',3000,5),\n  (5,'Pen Drive','Storage',450,100),\n  (6,'Laptop','Computers',55000,7);\n\nCREATE TABLE orders (\n  order_id INT PRIMARY KEY,\n  customer_id INT NOT NULL,\n  order_date DATE NOT NULL,\n  status VARCHAR(12) NOT NULL,\n  FOREIGN KEY (customer_id) REFERENCES customers(customer_id)\n);\n\nINSERT INTO orders VALUES\n  (1001,1,'2026-10-01','Delivered'),\n  (1002,2,'2026-10-03','Delivered'),\n  (1003,1,'2026-10-05','Cancelled'),\n  (1004,3,'2026-10-09','Delivered'),\n  (1005,4,'2026-10-12','Pending'),\n  (1006,2,'2026-10-15','Delivered');\n\nCREATE TABLE order_items (\n  order_id INT NOT NULL,\n  product_id INT NOT NULL,\n  qty INT NOT NULL,\n  PRIMARY KEY (order_id, product_id),\n  FOREIGN KEY (order_id) REFERENCES orders(order_id),\n  FOREIGN KEY (product_id) REFERENCES products(product_id)\n);\n\nINSERT INTO order_items VALUES\n  (1001,1,2),\n  (1001,2,5),\n  (1002,3,2),\n  (1003,4,1),\n  (1003,5,4),\n  (1004,3,1),\n  (1004,1,3),\n  (1004,2,2),\n  (1005,2,10),\n  (1006,3,1),\n  (1006,4,2);",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 32,
+      "questionId": "6b223d98332ab9b1cba94897",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba94897",
+      "title": "Practice MCQ4",
+      "type": "MCQ",
+      "infoText": "Choose any one",
+      "statementMarkdown": "A table has 5 rows and the column commission has 2 NULL values. What do COUNT(*) and COUNT(commission) return?",
+      "headCode": "",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [
+        {
+          "label": "A",
+          "markdown": "3 and 3"
+        },
+        {
+          "label": "B",
+          "markdown": "3 and 5"
+        },
+        {
+          "label": "C",
+          "markdown": "5 and 5"
+        },
+        {
+          "label": "D",
+          "markdown": "5 and 3"
+        }
+      ],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 33,
+      "questionId": "6b223d98332ab9b1cba94914",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba94914",
+      "title": "ETE PQ40",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Create a function fn_gst(p_price DECIMAL(10,2)) that returns 18 percent GST of a price rounded to 2 decimals. Use it to show product_name, price and gst for all products ordered by product_id.",
+      "headCode": "DROP FUNCTION IF EXISTS fn_gst;\nDROP TABLE IF EXISTS products;\n\nCREATE TABLE products (\n  product_id INT PRIMARY KEY,\n  product_name VARCHAR(30) NOT NULL,\n  category VARCHAR(20) NOT NULL,\n  price DECIMAL(10,2) NOT NULL,\n  stock INT NOT NULL\n);\n\nINSERT INTO products VALUES\n  (1,'Keyboard','Accessories',1200,50),\n  (2,'Mouse','Accessories',600,80),\n  (3,'Monitor','Display',9500,10),\n  (4,'Webcam','Accessories',3000,5),\n  (5,'Pen Drive','Storage',450,100),\n  (6,'Laptop','Computers',55000,7);",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 34,
+      "questionId": "6b223d98332ab9b1cba94898",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba94898",
+      "title": "Practice MCQ5",
+      "type": "MCQ",
+      "infoText": "Choose any one",
+      "statementMarkdown": "MySQL does not support FULL OUTER JOIN. How can it be simulated?",
+      "headCode": "",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [
+        {
+          "label": "A",
+          "markdown": "LEFT JOIN UNION RIGHT JOIN"
+        },
+        {
+          "label": "B",
+          "markdown": "LEFT JOIN INTERSECT RIGHT JOIN"
+        },
+        {
+          "label": "C",
+          "markdown": "INNER JOIN combined with UNION"
+        },
+        {
+          "label": "D",
+          "markdown": "CROSS JOIN with WHERE"
+        }
+      ],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 35,
+      "questionId": "6b223d98332ab9b1cba9490a",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba9490a",
+      "title": "ETE PQ35",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Create sp_add_customer(IN p_id INT, IN p_name VARCHAR(40), IN p_city VARCHAR(20), OUT p_msg VARCHAR(40)). If a customer with that id already exists (error 1062), an EXIT HANDLER must set p_msg to 'Customer id already exists'. Otherwise insert the customer and set p_msg to 'Customer added'. Test with id 6 and then with id 1.",
+      "headCode": "DROP PROCEDURE IF EXISTS sp_add_customer;\nDROP TABLE IF EXISTS customers;\n\nCREATE TABLE customers (\n  customer_id INT PRIMARY KEY,\n  customer_name VARCHAR(40) NOT NULL,\n  city VARCHAR(20) NOT NULL\n);\n\nINSERT INTO customers VALUES\n  (1,'Aman Traders','Mohali'),\n  (2,'Bhatia Stores','Delhi'),\n  (3,'Kapoor and Co','Pune'),\n  (4,'Dhillon Mart','Mohali'),\n  (5,'Singla Sons','Delhi');",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 36,
+      "questionId": "6b223d98332ab9b1cba948ec",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948ec",
+      "title": "ETE PQ25",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "customer_phone_raw keeps up to three phone numbers in the columns phone1, phone2, phone3 (a repeating group; NULL means no number). Create customer_phone(customer_id, phone) with the COMPOSITE PRIMARY KEY (customer_id, phone) and fill it so that every phone number is one row. Do not insert NULL numbers.",
+      "headCode": "DROP TABLE IF EXISTS customer_phone;\nDROP TABLE IF EXISTS customer_phone_raw;\n\nCREATE TABLE customer_phone_raw (\n  customer_id INT PRIMARY KEY,\n  phone1 VARCHAR(10),\n  phone2 VARCHAR(10),\n  phone3 VARCHAR(10)\n);\n\nINSERT INTO customer_phone_raw VALUES\n  (1,'9811111111','9822222222',NULL),\n  (2,'9833333333',NULL,NULL),\n  (3,'9844444444','9855555555','9866666666');",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 37,
+      "questionId": "6b223d98332ab9b1cba948b4",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948b4",
+      "title": "ETE PQ7",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "HR wants employees who live in Delhi or Pune and earn between 45000 and 70000 (both included). Show emp_name, city and salary, highest salary first.",
+      "headCode": "DROP TABLE IF EXISTS employees;\nDROP TABLE IF EXISTS departments;\n\nCREATE TABLE departments (\n  dept_id INT PRIMARY KEY,\n  dept_name VARCHAR(30) NOT NULL,\n  location VARCHAR(20) NOT NULL\n);\n\nINSERT INTO departments VALUES\n  (10,'Sales','Delhi'),\n  (20,'IT','Mohali'),\n  (30,'HR','Pune'),\n  (40,'Finance','Delhi'),\n  (50,'Legal','Mohali');\n\nCREATE TABLE employees (\n  emp_id INT PRIMARY KEY,\n  emp_name VARCHAR(40) NOT NULL,\n  dept_id INT NULL,\n  salary DECIMAL(10,2) NOT NULL,\n  hire_date DATE NOT NULL,\n  city VARCHAR(20) NOT NULL,\n  FOREIGN KEY (dept_id) REFERENCES departments(dept_id)\n);\n\nINSERT INTO employees VALUES\n  (101,'Aman',  10,45000,'2021-03-15','Mohali'),\n  (102,'Riya',  10,52000,'2020-07-01','Delhi'),\n  (103,'Karan', 20,75000,'2019-01-10','Mohali'),\n  (104,'Neha',  20,68000,'2022-05-20','Pune'),\n  (105,'Vikas', 20,82000,'2018-11-05','Delhi'),\n  (106,'Simran',30,39000,'2023-02-14','Pune'),\n  (107,'Arjun', 30,41000,'2021-09-09','Mohali'),\n  (108,'Pooja', 40,58000,'2020-12-12','Delhi'),\n  (109,'Rohit', 40,61000,'2019-06-30','Mohali'),\n  (110,'Isha',NULL,48000,'2023-08-01','Pune');",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 38,
+      "questionId": "6b223d98332ab9b1cba94906",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba94906",
+      "title": "ETE PQ33",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Create sp_fill_squares(IN p_n INT). It must empty the table numbers (n, square) and then insert the rows (1,1), (2,4), ... up to p_n using a WHILE loop. Call it with 5.",
+      "headCode": "DROP PROCEDURE IF EXISTS sp_fill_squares;\nDROP TABLE IF EXISTS numbers;\n\nCREATE TABLE numbers (\n  n INT PRIMARY KEY,\n  square INT\n);",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 39,
+      "questionId": "6b223d98332ab9b1cba948ae",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948ae",
+      "title": "ETE PQ4",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Three new products arrive: (7, 'Headphones', 'Accessories', 1500, 40), (8, 'Router', 'Networking', 2200, 25) and (9, 'Printer', 'Computers', 8000, 6). Insert all three with ONE INSERT statement.",
+      "headCode": "DROP TABLE IF EXISTS products;\n\nCREATE TABLE products (\n  product_id INT PRIMARY KEY,\n  product_name VARCHAR(30) NOT NULL,\n  category VARCHAR(20) NOT NULL,\n  price DECIMAL(10,2) NOT NULL,\n  stock INT NOT NULL\n);\n\nINSERT INTO products VALUES\n  (1,'Keyboard','Accessories',1200,50),\n  (2,'Mouse','Accessories',600,80),\n  (3,'Monitor','Display',9500,10),\n  (4,'Webcam','Accessories',3000,5),\n  (5,'Pen Drive','Storage',450,100),\n  (6,'Laptop','Computers',55000,7);",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 40,
+      "questionId": "6b223d98332ab9b1cba94922",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba94922",
+      "title": "ETE PQ42",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Create fn_dept_headcount(p_dept INT) that returns the number of employees of a department by running a SELECT inside the function. Use it to show dept_name and headcount for every department, ordered by dept_id.",
+      "headCode": "DROP FUNCTION IF EXISTS fn_dept_headcount;\nDROP TABLE IF EXISTS employees;\nDROP TABLE IF EXISTS departments;\n\nCREATE TABLE departments (\n  dept_id INT PRIMARY KEY,\n  dept_name VARCHAR(30) NOT NULL,\n  location VARCHAR(20) NOT NULL\n);\n\nINSERT INTO departments VALUES\n  (10,'Sales','Delhi'),\n  (20,'IT','Mohali'),\n  (30,'HR','Pune'),\n  (40,'Finance','Delhi'),\n  (50,'Legal','Mohali');\n\nCREATE TABLE employees (\n  emp_id INT PRIMARY KEY,\n  emp_name VARCHAR(40) NOT NULL,\n  dept_id INT NULL,\n  salary DECIMAL(10,2) NOT NULL,\n  hire_date DATE NOT NULL,\n  city VARCHAR(20) NOT NULL,\n  FOREIGN KEY (dept_id) REFERENCES departments(dept_id)\n);\n\nINSERT INTO employees VALUES\n  (101,'Aman',  10,45000,'2021-03-15','Mohali'),\n  (102,'Riya',  10,52000,'2020-07-01','Delhi'),\n  (103,'Karan', 20,75000,'2019-01-10','Mohali'),\n  (104,'Neha',  20,68000,'2022-05-20','Pune'),\n  (105,'Vikas', 20,82000,'2018-11-05','Delhi'),\n  (106,'Simran',30,39000,'2023-02-14','Pune'),\n  (107,'Arjun', 30,41000,'2021-09-09','Mohali'),\n  (108,'Pooja', 40,58000,'2020-12-12','Delhi'),\n  (109,'Rohit', 40,61000,'2019-06-30','Mohali'),\n  (110,'Isha',NULL,48000,'2023-08-01','Pune');",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 41,
+      "questionId": "6b223d98332ab9b1cba948c8",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948c8",
+      "title": "ETE PQ12",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Value of an order line = qty * price. For Delivered orders only, show each customer_name with total_spent (sum of line values). Keep customers who spent more than 10000 and show the biggest spender first.",
+      "headCode": "DROP TABLE IF EXISTS order_items;\nDROP TABLE IF EXISTS orders;\nDROP TABLE IF EXISTS products;\nDROP TABLE IF EXISTS customers;\n\nCREATE TABLE customers (\n  customer_id INT PRIMARY KEY,\n  customer_name VARCHAR(40) NOT NULL,\n  city VARCHAR(20) NOT NULL\n);\n\nINSERT INTO customers VALUES\n  (1,'Aman Traders','Mohali'),\n  (2,'Bhatia Stores','Delhi'),\n  (3,'Kapoor and Co','Pune'),\n  (4,'Dhillon Mart','Mohali'),\n  (5,'Singla Sons','Delhi');\n\nCREATE TABLE products (\n  product_id INT PRIMARY KEY,\n  product_name VARCHAR(30) NOT NULL,\n  category VARCHAR(20) NOT NULL,\n  price DECIMAL(10,2) NOT NULL,\n  stock INT NOT NULL\n);\n\nINSERT INTO products VALUES\n  (1,'Keyboard','Accessories',1200,50),\n  (2,'Mouse','Accessories',600,80),\n  (3,'Monitor','Display',9500,10),\n  (4,'Webcam','Accessories',3000,5),\n  (5,'Pen Drive','Storage',450,100),\n  (6,'Laptop','Computers',55000,7);\n\nCREATE TABLE orders (\n  order_id INT PRIMARY KEY,\n  customer_id INT NOT NULL,\n  order_date DATE NOT NULL,\n  status VARCHAR(12) NOT NULL,\n  FOREIGN KEY (customer_id) REFERENCES customers(customer_id)\n);\n\nINSERT INTO orders VALUES\n  (1001,1,'2026-10-01','Delivered'),\n  (1002,2,'2026-10-03','Delivered'),\n  (1003,1,'2026-10-05','Cancelled'),\n  (1004,3,'2026-10-09','Delivered'),\n  (1005,4,'2026-10-12','Pending'),\n  (1006,2,'2026-10-15','Delivered');\n\nCREATE TABLE order_items (\n  order_id INT NOT NULL,\n  product_id INT NOT NULL,\n  qty INT NOT NULL,\n  PRIMARY KEY (order_id, product_id),\n  FOREIGN KEY (order_id) REFERENCES orders(order_id),\n  FOREIGN KEY (product_id) REFERENCES products(product_id)\n);\n\nINSERT INTO order_items VALUES\n  (1001,1,2),\n  (1001,2,5),\n  (1002,3,2),\n  (1003,4,1),\n  (1003,5,4),\n  (1004,3,1),\n  (1004,1,3),\n  (1004,2,2),\n  (1005,2,10),\n  (1006,3,1),\n  (1006,4,2);",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 42,
+      "questionId": "6b223d98332ab9b1cba94928",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba94928",
+      "title": "ETE PQ45",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "(a) In one transaction transfer 500 from account 1 to account 3 and COMMIT. (b) In a second transaction deduct 9999 from account 2 and then undo it with ROLLBACK.",
+      "headCode": "DROP TABLE IF EXISTS accounts;\n\nCREATE TABLE accounts (\n  acc_id INT PRIMARY KEY,\n  holder VARCHAR(30) NOT NULL,\n  balance DECIMAL(10,2) NOT NULL\n);\n\nINSERT INTO accounts VALUES\n  (1,'Aman',5000),\n  (2,'Riya',3000),\n  (3,'Karan',8000);",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 43,
+      "questionId": "6b223d98332ab9b1cba94902",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba94902",
+      "title": "ETE PQ31",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Create sp_salary_band(IN p_emp INT, OUT p_band VARCHAR(10)). Read the employee's salary and set p_band to 'High' if the salary is at least 70000, 'Medium' if at least 50000, otherwise 'Low'. Test with employees 105, 108 and 106.",
+      "headCode": "DROP PROCEDURE IF EXISTS sp_salary_band;\nDROP TABLE IF EXISTS employees;\nDROP TABLE IF EXISTS departments;\n\nCREATE TABLE departments (\n  dept_id INT PRIMARY KEY,\n  dept_name VARCHAR(30) NOT NULL,\n  location VARCHAR(20) NOT NULL\n);\n\nINSERT INTO departments VALUES\n  (10,'Sales','Delhi'),\n  (20,'IT','Mohali'),\n  (30,'HR','Pune'),\n  (40,'Finance','Delhi'),\n  (50,'Legal','Mohali');\n\nCREATE TABLE employees (\n  emp_id INT PRIMARY KEY,\n  emp_name VARCHAR(40) NOT NULL,\n  dept_id INT NULL,\n  salary DECIMAL(10,2) NOT NULL,\n  hire_date DATE NOT NULL,\n  city VARCHAR(20) NOT NULL,\n  FOREIGN KEY (dept_id) REFERENCES departments(dept_id)\n);\n\nINSERT INTO employees VALUES\n  (101,'Aman',  10,45000,'2021-03-15','Mohali'),\n  (102,'Riya',  10,52000,'2020-07-01','Delhi'),\n  (103,'Karan', 20,75000,'2019-01-10','Mohali'),\n  (104,'Neha',  20,68000,'2022-05-20','Pune'),\n  (105,'Vikas', 20,82000,'2018-11-05','Delhi'),\n  (106,'Simran',30,39000,'2023-02-14','Pune'),\n  (107,'Arjun', 30,41000,'2021-09-09','Mohali'),\n  (108,'Pooja', 40,58000,'2020-12-12','Delhi'),\n  (109,'Rohit', 40,61000,'2019-06-30','Mohali'),\n  (110,'Isha',NULL,48000,'2023-08-01','Pune');",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 44,
+      "questionId": "6b223d98332ab9b1cba94926",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba94926",
+      "title": "ETE PQ44",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Create the trigger trg_emp_au AFTER UPDATE on employees. When the salary changes, insert emp_id, the old salary and the new salary into salary_audit. Nothing must be logged if the salary is the same. Test: set salary of employee 101 to 47000, change the city of employee 102 only, and set salary of employee 103 to 80000. Then show the audit table.",
+      "headCode": "DROP TRIGGER IF EXISTS trg_emp_au;\nDROP TABLE IF EXISTS salary_audit;\nDROP TABLE IF EXISTS employees;\nDROP TABLE IF EXISTS departments;\n\nCREATE TABLE departments (\n  dept_id INT PRIMARY KEY,\n  dept_name VARCHAR(30) NOT NULL,\n  location VARCHAR(20) NOT NULL\n);\n\nINSERT INTO departments VALUES\n  (10,'Sales','Delhi'),\n  (20,'IT','Mohali'),\n  (30,'HR','Pune'),\n  (40,'Finance','Delhi'),\n  (50,'Legal','Mohali');\n\nCREATE TABLE employees (\n  emp_id INT PRIMARY KEY,\n  emp_name VARCHAR(40) NOT NULL,\n  dept_id INT NULL,\n  salary DECIMAL(10,2) NOT NULL,\n  hire_date DATE NOT NULL,\n  city VARCHAR(20) NOT NULL,\n  FOREIGN KEY (dept_id) REFERENCES departments(dept_id)\n);\n\nINSERT INTO employees VALUES\n  (101,'Aman',  10,45000,'2021-03-15','Mohali'),\n  (102,'Riya',  10,52000,'2020-07-01','Delhi'),\n  (103,'Karan', 20,75000,'2019-01-10','Mohali'),\n  (104,'Neha',  20,68000,'2022-05-20','Pune'),\n  (105,'Vikas', 20,82000,'2018-11-05','Delhi'),\n  (106,'Simran',30,39000,'2023-02-14','Pune'),\n  (107,'Arjun', 30,41000,'2021-09-09','Mohali'),\n  (108,'Pooja', 40,58000,'2020-12-12','Delhi'),\n  (109,'Rohit', 40,61000,'2019-06-30','Mohali'),\n  (110,'Isha',NULL,48000,'2023-08-01','Pune');\n\nCREATE TABLE salary_audit (\n  audit_id INT AUTO_INCREMENT PRIMARY KEY,\n  emp_id INT,\n  old_salary DECIMAL(10,2),\n  new_salary DECIMAL(10,2)\n);",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 45,
+      "questionId": "6b223d98332ab9b1cba948d0",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948d0",
+      "title": "ETE PQ16",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Show emp_name and salary of the employees who earn more than the average salary of all employees. Highest salary first.",
+      "headCode": "DROP TABLE IF EXISTS employees;\nDROP TABLE IF EXISTS departments;\n\nCREATE TABLE departments (\n  dept_id INT PRIMARY KEY,\n  dept_name VARCHAR(30) NOT NULL,\n  location VARCHAR(20) NOT NULL\n);\n\nINSERT INTO departments VALUES\n  (10,'Sales','Delhi'),\n  (20,'IT','Mohali'),\n  (30,'HR','Pune'),\n  (40,'Finance','Delhi'),\n  (50,'Legal','Mohali');\n\nCREATE TABLE employees (\n  emp_id INT PRIMARY KEY,\n  emp_name VARCHAR(40) NOT NULL,\n  dept_id INT NULL,\n  salary DECIMAL(10,2) NOT NULL,\n  hire_date DATE NOT NULL,\n  city VARCHAR(20) NOT NULL,\n  FOREIGN KEY (dept_id) REFERENCES departments(dept_id)\n);\n\nINSERT INTO employees VALUES\n  (101,'Aman',  10,45000,'2021-03-15','Mohali'),\n  (102,'Riya',  10,52000,'2020-07-01','Delhi'),\n  (103,'Karan', 20,75000,'2019-01-10','Mohali'),\n  (104,'Neha',  20,68000,'2022-05-20','Pune'),\n  (105,'Vikas', 20,82000,'2018-11-05','Delhi'),\n  (106,'Simran',30,39000,'2023-02-14','Pune'),\n  (107,'Arjun', 30,41000,'2021-09-09','Mohali'),\n  (108,'Pooja', 40,58000,'2020-12-12','Delhi'),\n  (109,'Rohit', 40,61000,'2019-06-30','Mohali'),\n  (110,'Isha',NULL,48000,'2023-08-01','Pune');",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 46,
+      "questionId": "6b223d98332ab9b1cba948b2",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948b2",
+      "title": "ETE PQ6",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Cancelled orders must be removed from the system. Delete every Cancelled order together with its order_items rows. (Think about the order of the two DELETE statements because of the foreign key.)",
+      "headCode": "DROP TABLE IF EXISTS order_items;\nDROP TABLE IF EXISTS orders;\nDROP TABLE IF EXISTS products;\nDROP TABLE IF EXISTS customers;\n\nCREATE TABLE customers (\n  customer_id INT PRIMARY KEY,\n  customer_name VARCHAR(40) NOT NULL,\n  city VARCHAR(20) NOT NULL\n);\n\nINSERT INTO customers VALUES\n  (1,'Aman Traders','Mohali'),\n  (2,'Bhatia Stores','Delhi'),\n  (3,'Kapoor and Co','Pune'),\n  (4,'Dhillon Mart','Mohali'),\n  (5,'Singla Sons','Delhi');\n\nCREATE TABLE products (\n  product_id INT PRIMARY KEY,\n  product_name VARCHAR(30) NOT NULL,\n  category VARCHAR(20) NOT NULL,\n  price DECIMAL(10,2) NOT NULL,\n  stock INT NOT NULL\n);\n\nINSERT INTO products VALUES\n  (1,'Keyboard','Accessories',1200,50),\n  (2,'Mouse','Accessories',600,80),\n  (3,'Monitor','Display',9500,10),\n  (4,'Webcam','Accessories',3000,5),\n  (5,'Pen Drive','Storage',450,100),\n  (6,'Laptop','Computers',55000,7);\n\nCREATE TABLE orders (\n  order_id INT PRIMARY KEY,\n  customer_id INT NOT NULL,\n  order_date DATE NOT NULL,\n  status VARCHAR(12) NOT NULL,\n  FOREIGN KEY (customer_id) REFERENCES customers(customer_id)\n);\n\nINSERT INTO orders VALUES\n  (1001,1,'2026-10-01','Delivered'),\n  (1002,2,'2026-10-03','Delivered'),\n  (1003,1,'2026-10-05','Cancelled'),\n  (1004,3,'2026-10-09','Delivered'),\n  (1005,4,'2026-10-12','Pending'),\n  (1006,2,'2026-10-15','Delivered');\n\nCREATE TABLE order_items (\n  order_id INT NOT NULL,\n  product_id INT NOT NULL,\n  qty INT NOT NULL,\n  PRIMARY KEY (order_id, product_id),\n  FOREIGN KEY (order_id) REFERENCES orders(order_id),\n  FOREIGN KEY (product_id) REFERENCES products(product_id)\n);\n\nINSERT INTO order_items VALUES\n  (1001,1,2),\n  (1001,2,5),\n  (1002,3,2),\n  (1003,4,1),\n  (1003,5,4),\n  (1004,3,1),\n  (1004,1,3),\n  (1004,2,2),\n  (1005,2,10),\n  (1006,3,1),\n  (1006,4,2);",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 47,
+      "questionId": "6b223d98332ab9b1cba948aa",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948aa",
+      "title": "ETE PQ2",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "The marketing team wants an email address and loyalty points for every customer. Alter the table customers: add email (VARCHAR(60)) and loyalty_points (integer, default 0). Existing customers must get 0 loyalty points.",
+      "headCode": "DROP TABLE IF EXISTS customers;\n\nCREATE TABLE customers (\n  customer_id INT PRIMARY KEY,\n  customer_name VARCHAR(40) NOT NULL,\n  city VARCHAR(20) NOT NULL\n);\n\nINSERT INTO customers VALUES\n  (1,'Aman Traders','Mohali'),\n  (2,'Bhatia Stores','Delhi'),\n  (3,'Kapoor and Co','Pune'),\n  (4,'Dhillon Mart','Mohali'),\n  (5,'Singla Sons','Delhi');",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 48,
+      "questionId": "6b223d98332ab9b1cba9490c",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba9490c",
+      "title": "ETE PQ36",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Create sp_withdraw(IN p_acc INT, IN p_amt DECIMAL(10,2), OUT p_msg VARCHAR(60)). If p_amt <= 0, raise an error with SIGNAL SQLSTATE '45000' and the text 'Invalid amount'. If the balance is smaller than p_amt, raise 'Insufficient balance'. Otherwise reduce the balance. An EXIT HANDLER FOR SQLEXCEPTION must use GET DIAGNOSTICS to copy the error text into p_msg; on success p_msg is 'Withdrawn'. Test: account 1 with 2000, then with 9000, then with -5.",
+      "headCode": "DROP PROCEDURE IF EXISTS sp_withdraw;\nDROP TABLE IF EXISTS accounts;\n\nCREATE TABLE accounts (\n  acc_id INT PRIMARY KEY,\n  holder VARCHAR(30) NOT NULL,\n  balance DECIMAL(10,2) NOT NULL\n);\n\nINSERT INTO accounts VALUES\n  (1,'Aman',5000),\n  (2,'Riya',3000),\n  (3,'Karan',8000);",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 49,
+      "questionId": "6b223d98332ab9b1cba94896",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba94896",
+      "title": "Practice MCQ3",
+      "type": "MCQ",
+      "infoText": "Choose any one",
+      "statementMarkdown": "Which query returns the 3 highest paid employees in MySQL?",
+      "headCode": "",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [
+        {
+          "label": "A",
+          "markdown": "SELECT TOP 3 * FROM emp ORDER BY salary DESC;"
+        },
+        {
+          "label": "B",
+          "markdown": "SELECT * FROM emp FETCH 3 ROWS ORDER BY salary;"
+        },
+        {
+          "label": "C",
+          "markdown": "SELECT * FROM emp WHERE ROWNUM <= 3 ORDER BY salary DESC;"
+        },
+        {
+          "label": "D",
+          "markdown": "SELECT * FROM emp ORDER BY salary DESC LIMIT 3;"
+        }
+      ],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 50,
+      "questionId": "6b223d98332ab9b1cba948ba",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948ba",
+      "title": "ETE PQ10",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "The CFO wants one row with: total number of employees (emp_count), total salary (total_salary), average salary rounded to 2 decimals (avg_salary), lowest (min_salary) and highest salary (max_salary).",
+      "headCode": "DROP TABLE IF EXISTS employees;\nDROP TABLE IF EXISTS departments;\n\nCREATE TABLE departments (\n  dept_id INT PRIMARY KEY,\n  dept_name VARCHAR(30) NOT NULL,\n  location VARCHAR(20) NOT NULL\n);\n\nINSERT INTO departments VALUES\n  (10,'Sales','Delhi'),\n  (20,'IT','Mohali'),\n  (30,'HR','Pune'),\n  (40,'Finance','Delhi'),\n  (50,'Legal','Mohali');\n\nCREATE TABLE employees (\n  emp_id INT PRIMARY KEY,\n  emp_name VARCHAR(40) NOT NULL,\n  dept_id INT NULL,\n  salary DECIMAL(10,2) NOT NULL,\n  hire_date DATE NOT NULL,\n  city VARCHAR(20) NOT NULL,\n  FOREIGN KEY (dept_id) REFERENCES departments(dept_id)\n);\n\nINSERT INTO employees VALUES\n  (101,'Aman',  10,45000,'2021-03-15','Mohali'),\n  (102,'Riya',  10,52000,'2020-07-01','Delhi'),\n  (103,'Karan', 20,75000,'2019-01-10','Mohali'),\n  (104,'Neha',  20,68000,'2022-05-20','Pune'),\n  (105,'Vikas', 20,82000,'2018-11-05','Delhi'),\n  (106,'Simran',30,39000,'2023-02-14','Pune'),\n  (107,'Arjun', 30,41000,'2021-09-09','Mohali'),\n  (108,'Pooja', 40,58000,'2020-12-12','Delhi'),\n  (109,'Rohit', 40,61000,'2019-06-30','Mohali'),\n  (110,'Isha',NULL,48000,'2023-08-01','Pune');",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 51,
+      "questionId": "6b223d98332ab9b1cba948f2",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948f2",
+      "title": "ETE PQ28",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Create a stored procedure sp_company_summary() without parameters. It must return ONE row with the number of employees (employees_cnt), customers (customers_cnt) and products (products_cnt). Call it.",
+      "headCode": "DROP PROCEDURE IF EXISTS sp_company_summary;\nDROP TABLE IF EXISTS products;\nDROP TABLE IF EXISTS customers;\nDROP TABLE IF EXISTS employees;\nDROP TABLE IF EXISTS departments;\n\nCREATE TABLE departments (\n  dept_id INT PRIMARY KEY,\n  dept_name VARCHAR(30) NOT NULL,\n  location VARCHAR(20) NOT NULL\n);\n\nINSERT INTO departments VALUES\n  (10,'Sales','Delhi'),\n  (20,'IT','Mohali'),\n  (30,'HR','Pune'),\n  (40,'Finance','Delhi'),\n  (50,'Legal','Mohali');\n\nCREATE TABLE employees (\n  emp_id INT PRIMARY KEY,\n  emp_name VARCHAR(40) NOT NULL,\n  dept_id INT NULL,\n  salary DECIMAL(10,2) NOT NULL,\n  hire_date DATE NOT NULL,\n  city VARCHAR(20) NOT NULL,\n  FOREIGN KEY (dept_id) REFERENCES departments(dept_id)\n);\n\nINSERT INTO employees VALUES\n  (101,'Aman',  10,45000,'2021-03-15','Mohali'),\n  (102,'Riya',  10,52000,'2020-07-01','Delhi'),\n  (103,'Karan', 20,75000,'2019-01-10','Mohali'),\n  (104,'Neha',  20,68000,'2022-05-20','Pune'),\n  (105,'Vikas', 20,82000,'2018-11-05','Delhi'),\n  (106,'Simran',30,39000,'2023-02-14','Pune'),\n  (107,'Arjun', 30,41000,'2021-09-09','Mohali'),\n  (108,'Pooja', 40,58000,'2020-12-12','Delhi'),\n  (109,'Rohit', 40,61000,'2019-06-30','Mohali'),\n  (110,'Isha',NULL,48000,'2023-08-01','Pune');\n\nCREATE TABLE customers (\n  customer_id INT PRIMARY KEY,\n  customer_name VARCHAR(40) NOT NULL,\n  city VARCHAR(20) NOT NULL\n);\n\nINSERT INTO customers VALUES\n  (1,'Aman Traders','Mohali'),\n  (2,'Bhatia Stores','Delhi'),\n  (3,'Kapoor and Co','Pune'),\n  (4,'Dhillon Mart','Mohali'),\n  (5,'Singla Sons','Delhi');\n\nCREATE TABLE products (\n  product_id INT PRIMARY KEY,\n  product_name VARCHAR(30) NOT NULL,\n  category VARCHAR(20) NOT NULL,\n  price DECIMAL(10,2) NOT NULL,\n  stock INT NOT NULL\n);\n\nINSERT INTO products VALUES\n  (1,'Keyboard','Accessories',1200,50),\n  (2,'Mouse','Accessories',600,80),\n  (3,'Monitor','Display',9500,10),\n  (4,'Webcam','Accessories',3000,5),\n  (5,'Pen Drive','Storage',450,100),\n  (6,'Laptop','Computers',55000,7);",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 52,
+      "questionId": "6b223d98332ab9b1cba948f4",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948f4",
+      "title": "ETE PQ29",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Create sp_price_with_gst(IN p_product INT). Use local variables v_name VARCHAR(30), v_price DECIMAL(10,2), v_gst DECIMAL(10,2) and v_total DECIMAL(10,2). Read the name and price of the product with SELECT ... INTO, calculate GST at 18 percent of the price and the total price, and display product_name, price, gst and total_price in one row.",
+      "headCode": "DROP PROCEDURE IF EXISTS sp_price_with_gst;\nDROP TABLE IF EXISTS products;\n\nCREATE TABLE products (\n  product_id INT PRIMARY KEY,\n  product_name VARCHAR(30) NOT NULL,\n  category VARCHAR(20) NOT NULL,\n  price DECIMAL(10,2) NOT NULL,\n  stock INT NOT NULL\n);\n\nINSERT INTO products VALUES\n  (1,'Keyboard','Accessories',1200,50),\n  (2,'Mouse','Accessories',600,80),\n  (3,'Monitor','Display',9500,10),\n  (4,'Webcam','Accessories',3000,5),\n  (5,'Pen Drive','Storage',450,100),\n  (6,'Laptop','Computers',55000,7);",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 53,
+      "questionId": "6b223d98332ab9b1cba94920",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba94920",
+      "title": "ETE PQ41",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Create fn_salary_band(p_salary DECIMAL(10,2)) returning 'High' (70000 or more), 'Medium' (50000 or more) or 'Low'. Use it to show emp_name, salary and band for all employees ordered by emp_id.",
+      "headCode": "DROP FUNCTION IF EXISTS fn_salary_band;\nDROP TABLE IF EXISTS employees;\nDROP TABLE IF EXISTS departments;\n\nCREATE TABLE departments (\n  dept_id INT PRIMARY KEY,\n  dept_name VARCHAR(30) NOT NULL,\n  location VARCHAR(20) NOT NULL\n);\n\nINSERT INTO departments VALUES\n  (10,'Sales','Delhi'),\n  (20,'IT','Mohali'),\n  (30,'HR','Pune'),\n  (40,'Finance','Delhi'),\n  (50,'Legal','Mohali');\n\nCREATE TABLE employees (\n  emp_id INT PRIMARY KEY,\n  emp_name VARCHAR(40) NOT NULL,\n  dept_id INT NULL,\n  salary DECIMAL(10,2) NOT NULL,\n  hire_date DATE NOT NULL,\n  city VARCHAR(20) NOT NULL,\n  FOREIGN KEY (dept_id) REFERENCES departments(dept_id)\n);\n\nINSERT INTO employees VALUES\n  (101,'Aman',  10,45000,'2021-03-15','Mohali'),\n  (102,'Riya',  10,52000,'2020-07-01','Delhi'),\n  (103,'Karan', 20,75000,'2019-01-10','Mohali'),\n  (104,'Neha',  20,68000,'2022-05-20','Pune'),\n  (105,'Vikas', 20,82000,'2018-11-05','Delhi'),\n  (106,'Simran',30,39000,'2023-02-14','Pune'),\n  (107,'Arjun', 30,41000,'2021-09-09','Mohali'),\n  (108,'Pooja', 40,58000,'2020-12-12','Delhi'),\n  (109,'Rohit', 40,61000,'2019-06-30','Mohali'),\n  (110,'Isha',NULL,48000,'2023-08-01','Pune');",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 54,
+      "questionId": "6b223d98332ab9b1cba948e6",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948e6",
+      "title": "ETE pQ22",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "The Delhi office manager may see only employees living in Delhi, and not their salary. Create a view v_delhi_staff with emp_id, emp_name and dept_id of employees whose city is Delhi. Then select all rows of the view ordered by emp_id.",
+      "headCode": "DROP VIEW IF EXISTS v_delhi_staff;\nDROP TABLE IF EXISTS employees;\nDROP TABLE IF EXISTS departments;\n\nCREATE TABLE departments (\n  dept_id INT PRIMARY KEY,\n  dept_name VARCHAR(30) NOT NULL,\n  location VARCHAR(20) NOT NULL\n);\n\nINSERT INTO departments VALUES\n  (10,'Sales','Delhi'),\n  (20,'IT','Mohali'),\n  (30,'HR','Pune'),\n  (40,'Finance','Delhi'),\n  (50,'Legal','Mohali');\n\nCREATE TABLE employees (\n  emp_id INT PRIMARY KEY,\n  emp_name VARCHAR(40) NOT NULL,\n  dept_id INT NULL,\n  salary DECIMAL(10,2) NOT NULL,\n  hire_date DATE NOT NULL,\n  city VARCHAR(20) NOT NULL,\n  FOREIGN KEY (dept_id) REFERENCES departments(dept_id)\n);\n\nINSERT INTO employees VALUES\n  (101,'Aman',  10,45000,'2021-03-15','Mohali'),\n  (102,'Riya',  10,52000,'2020-07-01','Delhi'),\n  (103,'Karan', 20,75000,'2019-01-10','Mohali'),\n  (104,'Neha',  20,68000,'2022-05-20','Pune'),\n  (105,'Vikas', 20,82000,'2018-11-05','Delhi'),\n  (106,'Simran',30,39000,'2023-02-14','Pune'),\n  (107,'Arjun', 30,41000,'2021-09-09','Mohali'),\n  (108,'Pooja', 40,58000,'2020-12-12','Delhi'),\n  (109,'Rohit', 40,61000,'2019-06-30','Mohali'),\n  (110,'Isha',NULL,48000,'2023-08-01','Pune');",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    },
+    {
+      "sr": 55,
+      "questionId": "6b223d98332ab9b1cba948d6",
+      "url": "https://exam.testpad.chitkara.edu.in/test/49cdd43f/attempt/6b223d98332ab9b1cba948d6",
+      "title": "ETE PQ19",
+      "type": "Coding",
+      "infoText": "",
+      "statementMarkdown": "Make one list of all cities where ShopSmart has either an employee or a customer. Each city must appear only once, in alphabetical order. Column name: city.",
+      "headCode": "DROP TABLE IF EXISTS customers;\nDROP TABLE IF EXISTS employees;\nDROP TABLE IF EXISTS departments;\n\nCREATE TABLE departments (\n  dept_id INT PRIMARY KEY,\n  dept_name VARCHAR(30) NOT NULL,\n  location VARCHAR(20) NOT NULL\n);\n\nINSERT INTO departments VALUES\n  (10,'Sales','Delhi'),\n  (20,'IT','Mohali'),\n  (30,'HR','Pune'),\n  (40,'Finance','Delhi'),\n  (50,'Legal','Mohali');\n\nCREATE TABLE employees (\n  emp_id INT PRIMARY KEY,\n  emp_name VARCHAR(40) NOT NULL,\n  dept_id INT NULL,\n  salary DECIMAL(10,2) NOT NULL,\n  hire_date DATE NOT NULL,\n  city VARCHAR(20) NOT NULL,\n  FOREIGN KEY (dept_id) REFERENCES departments(dept_id)\n);\n\nINSERT INTO employees VALUES\n  (101,'Aman',  10,45000,'2021-03-15','Mohali'),\n  (102,'Riya',  10,52000,'2020-07-01','Delhi'),\n  (103,'Karan', 20,75000,'2019-01-10','Mohali'),\n  (104,'Neha',  20,68000,'2022-05-20','Pune'),\n  (105,'Vikas', 20,82000,'2018-11-05','Delhi'),\n  (106,'Simran',30,39000,'2023-02-14','Pune'),\n  (107,'Arjun', 30,41000,'2021-09-09','Mohali'),\n  (108,'Pooja', 40,58000,'2020-12-12','Delhi'),\n  (109,'Rohit', 40,61000,'2019-06-30','Mohali'),\n  (110,'Isha',NULL,48000,'2023-08-01','Pune');\n\nCREATE TABLE customers (\n  customer_id INT PRIMARY KEY,\n  customer_name VARCHAR(40) NOT NULL,\n  city VARCHAR(20) NOT NULL\n);\n\nINSERT INTO customers VALUES\n  (1,'Aman Traders','Mohali'),\n  (2,'Bhatia Stores','Delhi'),\n  (3,'Kapoor and Co','Pune'),\n  (4,'Dhillon Mart','Mohali'),\n  (5,'Singla Sons','Delhi');",
+      "headTruncated": false,
+      "tailCode": "",
+      "options": [],
+      "images": [],
+      "set": 1
+    }
+  ]
+}
