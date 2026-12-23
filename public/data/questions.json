@@ -2,7 +2,7 @@
   "meta": {
     "app": "TestSQL",
     "version": "3.0.0",
-    "generatedAt": "2026-12-23T09:12:56.428Z",
+    "generatedAt": "2026-12-23T09:27:14.904Z",
     "total": 192,
     "codingCount": 98,
     "mcqCount": 94,
@@ -1347,34 +1347,20 @@
       "type": "Coding",
       "statementMarkdown": "A data analyst joins ShopSmart. Create the user 'analyst'@'localhost' with the password 'Analyst#123' (use CREATE USER IF NOT EXISTS). Give this user the SELECT privilege on the table products and, only on the column price of products, the UPDATE privilege.",
       "images": [],
-      "evalMode": "dcl",
-      "norun": true,
+      "evalMode": "each",
+      "pre": "SET default_storage_engine = InnoDB;\nSET sql_safe_updates = 0;\nFLUSH PRIVILEGES;",
       "headCode": "DROP USER IF EXISTS 'analyst'@'localhost';\nDROP TABLE IF EXISTS products;\n\nCREATE TABLE products (\n  product_id INT PRIMARY KEY,\n  product_name VARCHAR(30) NOT NULL,\n  category VARCHAR(20) NOT NULL,\n  price DECIMAL(10,2) NOT NULL,\n  stock INT NOT NULL\n);\n\nINSERT INTO products VALUES\n  (1,'Keyboard','Accessories',1200,50),\n  (2,'Mouse','Accessories',600,80),\n  (3,'Monitor','Display',9500,10),\n  (4,'Webcam','Accessories',3000,5),\n  (5,'Pen Drive','Storage',450,100),\n  (6,'Laptop','Computers',55000,7);",
       "hint": "Use CREATE USER IF NOT EXISTS 'analyst'@'localhost' IDENTIFIED BY 'Analyst#123'; followed by GRANT SELECT, UPDATE (price) ON products TO 'analyst'@'localhost'; (or two separate GRANT statements).",
       "solution": "CREATE USER IF NOT EXISTS 'analyst'@'localhost' IDENTIFIED BY 'Analyst#123';\nGRANT SELECT, UPDATE (price) ON products TO 'analyst'@'localhost';",
-      "dclChecks": [
+      "cases": [
         {
-          "label": "CREATE USER IF NOT EXISTS for analyst@localhost",
-          "pattern": "CREATE\\s+USER\\s+IF\\s+NOT\\s+EXISTS\\s+['\"`]?analyst['\"`]?\\s*@\\s*['\"`]?localhost['\"`]?",
-          "expectText": "CREATE USER IF NOT EXISTS 'analyst'@'localhost'"
-        },
-        {
-          "label": "Password set to Analyst#123",
-          "pattern": "IDENTIFIED\\s+BY\\s+['\"]Analyst#123['\"]",
-          "expectText": "IDENTIFIED BY 'Analyst#123'"
-        },
-        {
-          "label": "GRANT SELECT on products",
-          "pattern": "GRANT\\s+[\\s\\S]*?\\bSELECT\\b[\\s\\S]*?\\bON\\s+(?:\\w+\\.)?products\\b[\\s\\S]*?\\bTO\\s+['\"`]?analyst['\"`]?\\s*@\\s*['\"`]?localhost['\"`]?",
-          "expectText": "GRANT SELECT ... ON products TO 'analyst'@'localhost'"
-        },
-        {
-          "label": "GRANT UPDATE (price) column-level privilege on products",
-          "pattern": "GRANT\\s+[\\s\\S]*?\\bUPDATE\\s*\\(\\s*`?price`?\\s*\\)[\\s\\S]*?\\bON\\s+(?:\\w+\\.)?products\\b[\\s\\S]*?\\bTO\\s+['\"`]?analyst['\"`]?\\s*@\\s*['\"`]?localhost['\"`]?",
-          "expectText": "GRANT ... UPDATE (price) ON products TO 'analyst'@'localhost'"
+          "label": "Verify User & Column-Level Grants",
+          "mut": "",
+          "check": "SHOW GRANTS FOR 'analyst'@'localhost';",
+          "expected": "Grants for analyst@localhost\nGRANT USAGE ON *.* TO `analyst`@`localhost`\nGRANT SELECT, UPDATE (`price`) ON `test`.`products` TO `analyst`@`localhost`",
+          "hidden": false
         }
-      ],
-      "cases": []
+      ]
     },
     {
       "sr": 43,

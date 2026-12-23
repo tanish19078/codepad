@@ -228,6 +228,7 @@ async function main() {
         type: 'Coding',
         evalMode: cfg.evalMode || 'query',
         norun: Boolean(cfg.norun),
+        pre: cfg.pre || undefined,
         statementMarkdown: String(raw.statementMarkdown || '').trim(),
         headCode: String(raw.headCode || '').trim(),
         hint: cfg.hint || '',
@@ -396,6 +397,7 @@ async function main() {
     if (q.type === 'Coding') {
       clean.evalMode = q.evalMode;
       if (q.norun) clean.norun = true;
+      if (q.pre) clean.pre = q.pre;
       clean.headCode = q.headCode;
       clean.hint = q.hint;
       clean.solution = q.solution;

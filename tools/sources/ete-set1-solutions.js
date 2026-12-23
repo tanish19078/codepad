@@ -533,34 +533,19 @@ ORDER BY customer_name;`,
     topicId: 'views-dcl',
     subTopic: 'CREATE USER & Column-Level GRANT',
     displayTitle: 'ETE PQ21: Create Analyst User & Grant Table/Column Privileges',
-    evalMode: 'dcl',
-    norun: true,
+    evalMode: 'each',
+    pre: 'SET default_storage_engine = InnoDB;\nSET sql_safe_updates = 0;\nFLUSH PRIVILEGES;',
     hint: 'Use CREATE USER IF NOT EXISTS \'analyst\'@\'localhost\' IDENTIFIED BY \'Analyst#123\'; followed by GRANT SELECT, UPDATE (price) ON products TO \'analyst\'@\'localhost\'; (or two separate GRANT statements).',
     solution: `CREATE USER IF NOT EXISTS 'analyst'@'localhost' IDENTIFIED BY 'Analyst#123';
 GRANT SELECT, UPDATE (price) ON products TO 'analyst'@'localhost';`,
-    dclChecks: [
+    cases: [
       {
-        label: 'CREATE USER IF NOT EXISTS for analyst@localhost',
-        pattern: "CREATE\\s+USER\\s+IF\\s+NOT\\s+EXISTS\\s+['\"`]?analyst['\"`]?\\s*@\\s*['\"`]?localhost['\"`]?",
-        expectText: "CREATE USER IF NOT EXISTS 'analyst'@'localhost'",
-      },
-      {
-        label: 'Password set to Analyst#123',
-        pattern: "IDENTIFIED\\s+BY\\s+['\"]Analyst#123['\"]",
-        expectText: "IDENTIFIED BY 'Analyst#123'",
-      },
-      {
-        label: 'GRANT SELECT on products',
-        pattern: "GRANT\\s+[\\s\\S]*?\\bSELECT\\b[\\s\\S]*?\\bON\\s+(?:\\w+\\.)?products\\b[\\s\\S]*?\\bTO\\s+['\"`]?analyst['\"`]?\\s*@\\s*['\"`]?localhost['\"`]?",
-        expectText: "GRANT SELECT ... ON products TO 'analyst'@'localhost'",
-      },
-      {
-        label: 'GRANT UPDATE (price) column-level privilege on products',
-        pattern: "GRANT\\s+[\\s\\S]*?\\bUPDATE\\s*\\(\\s*`?price`?\\s*\\)[\\s\\S]*?\\bON\\s+(?:\\w+\\.)?products\\b[\\s\\S]*?\\bTO\\s+['\"`]?analyst['\"`]?\\s*@\\s*['\"`]?localhost['\"`]?",
-        expectText: "GRANT ... UPDATE (price) ON products TO 'analyst'@'localhost'",
+        label: 'Verify User & Column-Level Grants',
+        mut: '',
+        check: `SHOW GRANTS FOR 'analyst'@'localhost';`,
+        hidden: false,
       },
     ],
-    cases: [],
   },
 
   'ETE PQ22': {

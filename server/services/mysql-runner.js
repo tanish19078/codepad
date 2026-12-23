@@ -297,7 +297,8 @@ function evaluateDcl(question, userCode) {
 async function runCustomSql({ headCode = '', code = '' }) {
   const setup = String(headCode || '').trim();
   const prepared = prepareUserSql(code);
-  const pre = DEFAULT_PRE;
+  const needsGrants = /\b(?:CREATE|DROP|ALTER)\s+USER\b|\b(?:GRANT|REVOKE|SHOW\s+GRANTS)\b/i.test(`${setup}\n${prepared}`);
+  const pre = needsGrants ? `${DEFAULT_PRE}\nFLUSH PRIVILEGES;` : DEFAULT_PRE;
   const script = `${pre}\n${setup ? setup + '\n' : ''}SELECT '---CASE 1---' AS '';\n${prepared}\n`;
   const userStartLine = (pre + '\n' + (setup ? setup + '\n' : '') + "SELECT '---CASE 1---' AS '';\n").split('\n').length;
 

@@ -178,18 +178,24 @@ async function main() {
     assert(s2.sql.includes('---CASE 2---'));
   });
 
-  await checkAsync('DCL static verifier accepts valid PQ21 solution and rejects incomplete SQL', async () => {
-    const pq21 = bank.questions.find(q => q.id === 'ete-pq21');
-    assert(pq21, 'ete-pq21 missing');
-    const okRes = await judgeSqlQuestion({ question: pq21, code: pq21.solution, runAll: true });
+  await checkAsync('DCL static verifier fallback accepts matching clauses and rejects incomplete SQL', async () => {
+    const mockDcl = {
+      evalMode: 'dcl',
+      norun: true,
+      dclChecks: [
+        { label: 'CREATE USER', pattern: "CREATE\\s+USER", expectText: 'CREATE USER ...' },
+        { label: 'GRANT SELECT', pattern: "GRANT\\s+SELECT", expectText: 'GRANT SELECT ...' },
+      ],
+    };
+    const okRes = await judgeSqlQuestion({ question: mockDcl, code: "CREATE USER 'u'@'localhost'; GRANT SELECT ON t TO 'u'@'localhost';", runAll: true });
     assert.strictEqual(okRes.verdict, 'ACCEPTED');
-    const badRes = await judgeSqlQuestion({ question: pq21, code: 'GRANT SELECT ON products TO analyst;', runAll: true });
+    const badRes = await judgeSqlQuestion({ question: mockDcl, code: 'GRANT SELECT ON t TO u;', runAll: true });
     assert.strictEqual(badRes.verdict, 'NEEDS_REVIEW');
   });
 
   if (!OFFLINE) {
     console.log('\n=== 3. Live MySQL 8.0 Integration Tests ===');
-    const sampleIds = ['ete-pq12', 'ete-pq34', 'ete-pq44', 'dbsta-q01', 'q91', 'q108'];
+    const sampleIds = ['ete-pq12', 'ete-pq21', 'ete-pq34', 'ete-pq44', 'dbsta-q01', 'q91', 'q108'];
     for (const id of sampleIds) {
       const q = bank.questions.find(x => x.id === id);
       await checkAsync(`Live MySQL 8.0 ACCEPTED on ${id} (${q.evalMode})`, async () => {
