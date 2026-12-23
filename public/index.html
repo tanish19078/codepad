@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TestSQL — DBMS &amp; MySQL Practice Platform</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='6' fill='%23df6426'/%3E%3Cellipse cx='18' cy='11' rx='9' ry='3.5' fill='none' stroke='%23fff' stroke-width='2.2'/%3E%3Cpath d='M9 11v7c0 1.9 4 3.5 9 3.5s9-1.6 9-3.5v-7' fill='none' stroke='%23fff' stroke-width='2.2'/%3E%3Cpath d='M9 18v7c0 1.9 4 3.5 9 3.5s9-1.6 9-3.5v-7' fill='none' stroke='%23fff' stroke-width='2.2'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <!-- Top Testpad Title Strip -->
+  <div class="tp-title-strip">
+    <span class="tp-title-text">TestSQL — DBMS &amp; MySQL 8.0 Practice Platform</span>
+    <span class="tp-title-sub" id="bankMetaLabel">12 Topics &middot; Loading bank&hellip;</span>
+  </div>
+
+  <!-- Main Testpad Header Bar -->
+  <header class="tp-header">
+    <div class="tp-header-left">
+      <button type="button" class="tp-brand-btn" id="brandHomeBtn" title="Back to Topic Dashboard">
+        <span class="tp-logo-box" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"></ellipse>
+            <path d="M4.5 5.5v6.5c0 1.55 3.36 2.8 7.5 2.8s7.5-1.25 7.5-2.8V5.5"></path>
+            <path d="M4.5 12v6.5c0 1.55 3.36 2.8 7.5 2.8s7.5-1.25 7.5-2.8V12"></path>
+          </svg>
+        </span>
+      </button>
+
+      <div class="tp-timer-wrap" title="Practice session timer (click to pause/resume)">
+        <button type="button" class="tp-timer-btn" id="timerToggleBtn">
+          <span class="tp-timer-label">session</span>
+          <span class="tp-timer-value" id="sessionTimer">00:00:00</span>
+        </button>
+        <button type="button" class="tp-icon-mini" id="timerResetBtn" title="Reset session timer">&#x21BA;</button>
+      </div>
+    </div>
+
+    <div class="tp-header-center">
+      <label class="sr-only" for="headerTopicSelect">Jump to DBMS Topic</label>
+      <select id="headerTopicSelect" class="tp-topic-select" title="Filter or jump to DBMS topic">
+        <option value="all">All DBMS Topics</option>
+      </select>
+      <div class="tp-view-tabs" role="tablist">
+        <button type="button" class="tp-view-tab active" id="navDashboardBtn" role="tab">Topics Bank</button>
+        <button type="button" class="tp-view-tab" id="navWorkbenchBtn" role="tab">Workbench</button>
+      </div>
+    </div>
+
+    <div class="tp-header-right">
+      <button type="button" class="tp-home-icon-btn" id="headerHomeBtn" title="Topics Dashboard">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+          <path d="M12 3.172 3 10.672V20a1 1 0 0 0 1 1h5.5v-6h5v6H20a1 1 0 0 0 1-1v-9.328l-9-7.5z"/>
+        </svg>
+      </button>
+
+      <div class="tp-progress-pill" id="headerProgressPill" title="Solved / Attempted progress stored locally in browser">
+        <span class="tp-pill-main">solved <strong id="headerSolvedCount">0</strong>/<span id="headerTotalCount">0</span></span>
+        <span class="tp-pill-sub">attempted <span id="headerAttemptedCount">0</span></span>
+      </div>
+
+      <div class="tp-menu-wrap">
+        <button type="button" class="tp-avatar-btn" id="settingsMenuBtn" title="Local storage, theme &amp; progress tools" aria-haspopup="true" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+        <div class="tp-dropdown hidden" id="settingsDropdown" role="menu">
+          <div class="tp-dropdown-note">
+            <strong>Browser Storage Only</strong>
+            <span>No login needed &mdash; drafts &amp; progress save automatically.</span>
+          </div>
+          <button type="button" class="tp-dropdown-item" id="themeToggleBtn">Switch to Dark Theme</button>
+          <button type="button" class="tp-dropdown-item" id="exportProgressBtn">Export Progress (JSON)</button>
+          <button type="button" class="tp-dropdown-item" id="importProgressBtn">Import Progress (JSON)</button>
+          <input type="file" id="importFileInput" accept="application/json" class="hidden" />
+          <div class="tp-dropdown-sep"></div>
+          <button type="button" class="tp-dropdown-item danger" id="resetAllProgressBtn">Reset All Local Progress</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- VIEW 1: Topic-Wise Dashboard -->
+  <main class="tp-dashboard" id="dashboardView">
+    <section class="dash-hero">
+      <div class="dash-hero-copy">
+        <h1>DBMS &amp; MySQL 8.0 Practice Bank</h1>
+        <p>Topic-wise SQL coding &amp; theory MCQs from Chitkara Testpad ETE, DBSTA Labs, and ST2 — executed against live MySQL 8.0 with instant browser storage.</p>
+      </div>
+      <div class="dash-hero-actions">
+        <button type="button" class="tp-btn tp-btn-primary" id="continuePracticeBtn">Continue Practice</button>
+        <button type="button" class="tp-btn tp-btn-outline" id="randomUnsolvedBtn">Random Unsolved</button>
+      </div>
+    </section>
+
+    <!-- Summary KPI Cards -->
+    <section class="dash-stats" id="dashStats">
+      <div class="stat-card">
+        <span class="stat-label">Total Questions</span>
+        <strong class="stat-value" id="statTotal">0</strong>
+        <span class="stat-meta" id="statBreakdown">0 Coding &middot; 0 MCQ</span>
+      </div>
+      <div class="stat-card accent">
+        <span class="stat-label">Solved</span>
+        <strong class="stat-value" id="statSolved">0</strong>
+        <div class="stat-bar"><div class="stat-bar-fill" id="statSolvedBar" style="width:0%"></div></div>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Coding Solved</span>
+        <strong class="stat-value" id="statCodingSolved">0</strong>
+        <span class="stat-meta" id="statCodingTotal">of 0 MySQL coding</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">MCQs Solved</span>
+        <strong class="stat-value" id="statMcqSolved">0</strong>
+        <span class="stat-meta" id="statMcqTotal">of 0 theory MCQs</span>
+      </div>
+    </section>
+
+    <!-- Filters Bar -->
+    <section class="dash-filters">
+      <div class="filter-search-wrap">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="7"></circle>
+          <path d="m20 20-3.5-3.5"></path>
+        </svg>
+        <input type="search" id="searchInput" class="filter-search" placeholder="Search title, SQL keyword, sub-topic, or question text..." />
+      </div>
+
+      <div class="filter-group" data-filter-group="type">
+        <button type="button" class="filter-chip active" data-value="all">All Types</button>
+        <button type="button" class="filter-chip" data-value="Coding">Coding</button>
+        <button type="button" class="filter-chip" data-value="MCQ">MCQ</button>
+      </div>
+
+      <div class="filter-group" data-filter-group="source">
+        <button type="button" class="filter-chip active" data-value="all">All Sources</button>
+        <button type="button" class="filter-chip" data-value="ETE">ETE Set 1</button>
+        <button type="button" class="filter-chip" data-value="DBSTA">DBSTA</button>
+        <button type="button" class="filter-chip" data-value="ST2">ST2</button>
+      </div>
+
+      <div class="filter-group" data-filter-group="status">
+        <button type="button" class="filter-chip active" data-value="all">All Status</button>
+        <button type="button" class="filter-chip" data-value="pending">Pending</button>
+        <button type="button" class="filter-chip" data-value="solved">Solved</button>
+      </div>
+
+      <div class="filter-util-actions">
+        <button type="button" class="tp-link-btn" id="expandAllTopicsBtn">Expand All</button>
+        <button type="button" class="tp-link-btn" id="collapseAllTopicsBtn">Collapse All</button>
+      </div>
+    </section>
+
+    <div class="dash-filter-summary" id="filterResultSummary"></div>
+
+    <!-- Collapsible Topic-Wise Accordions & Testpad Tables -->
+    <section class="topics-container" id="topicsContainer">
+      <div class="loading-box">Loading DBMS question bank&hellip;</div>
+    </section>
+  </main>
+
+  <!-- VIEW 2: Authentic 3-Column Testpad Attempt Workbench -->
+  <main class="tp-workbench hidden" id="workbenchView">
+    <!-- Column 1: Far-left Narrow Numbered Sidebar -->
+    <aside class="tp-sidebar" id="questionSidebar">
+      <div class="tp-sidebar-head" id="sidebarSectionLabel" title="Active topic / filtered question list">Sec-A</div>
+      <div class="tp-sidebar-list" id="sidebarList"></div>
+      <button type="button" class="tp-sidebar-collapse" id="sidebarToggleBtn" title="Toggle question list sidebar">
+        <span id="sidebarToggleGlyph">&lsaquo;</span>
+      </button>
+    </aside>
+
+    <!-- Column 2: Question Details Pane -->
+    <section class="tp-question-pane" id="questionPane">
+      <div class="tp-question-scroll" id="questionScroll">
+        <div class="tp-q-badges">
+          <span class="tp-type-badge" id="qTypeBadge">CODING</span>
+          <span class="tp-source-badge" id="qSourceBadge">ETE Set 1</span>
+          <span class="tp-topic-badge" id="qTopicBadge">DDL &amp; DML</span>
+          <span class="tp-status-badge hidden" id="qStatusBadge">Solved</span>
+        </div>
+
+        <h2 class="tp-q-title" id="qTitle">Select a Question</h2>
+
+        <!-- Signature Testpad 3-Step Coral Divider -->
+        <div class="tp-fancy-divider" aria-hidden="true">
+          <span class="seg-1"></span>
+          <span class="seg-2"></span>
+          <span class="seg-3"></span>
+        </div>
+
+        <div class="tp-q-subtopic" id="qSubTopic"></div>
+
+        <!-- Rendered Markdown Question Statement -->
+        <article class="tp-statement" id="qStatement"></article>
+
+        <!-- Collapsible Hint & Model Solution Helpers -->
+        <div class="tp-assist-stack" id="qAssistStack">
+          <details class="tp-assist-box hidden" id="hintDetails">
+            <summary>Show Hint</summary>
+            <div class="tp-assist-body" id="qHintBody"></div>
+          </details>
+
+          <details class="tp-assist-box hidden" id="solutionDetails">
+            <summary>Model SQL Solution</summary>
+            <div class="tp-assist-body">
+              <div class="tp-sol-actions">
+                <button type="button" class="tp-btn-mini" id="copySolutionBtn">Copy SQL</button>
+                <button type="button" class="tp-btn-mini accent" id="loadSolutionBtn">Load into Editor</button>
+              </div>
+              <pre class="tp-sol-pre"><code id="qSolutionCode"></code></pre>
+            </div>
+          </details>
+        </div>
+      </div>
+
+      <!-- Sticky Bottom Prev / Next Bar -->
+      <div class="tp-question-footer">
+        <button type="button" class="tp-nav-btn" id="prevQuestionBtn">
+          <span class="tp-nav-arrow">&#9664;</span> previous
+        </button>
+        <span class="tp-nav-counter" id="navCounterText">1 / 192</span>
+        <button type="button" class="tp-nav-btn" id="nextQuestionBtn">
+          next <span class="tp-nav-arrow">&#9654;</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Draggable Split Gutter -->
+    <div class="tp-gutter" id="splitGutter" role="separator" aria-orientation="vertical" title="Drag to resize panes">
+      <span class="tp-gutter-dots" aria-hidden="true"></span>
+    </div>
+
+    <!-- Column 3A: Coding Pane (MySQL 8.0 Workbench) -->
+    <section class="tp-work-pane" id="codingPane">
+      <div class="tp-editor-toolbar">
+        <div class="tp-toolbar-left">
+          <span class="tp-lang-pill">MySql &#9662;</span>
+          <span class="tp-mode-chip" id="evalModeChip">MySQL 8.0 Live</span>
+          <button type="button" class="tp-toolbar-btn" id="toggleHeadBtn" title="Show or collapse pre-loaded schema SQL">Hide Schema</button>
+          <button type="button" class="tp-toolbar-btn" id="copyHeadBtn" title="Copy CREATE TABLE / INSERT setup SQL">Copy Schema</button>
+        </div>
+        <div class="tp-toolbar-right">
+          <span class="tp-shortcut-hint">Ctrl+Enter Run &middot; Ctrl+Shift+Enter Submit</span>
+          <button type="button" class="tp-toolbar-icon" id="fullscreenEditorBtn" title="Toggle focus mode">&#x26F6;</button>
+        </div>
+      </div>
+
+      <!-- Upper Read-Only Schema Setup (editor-head) + Lower Editable SQL (editor-main) -->
+      <div class="tp-editor-workspace" id="editorWorkspace">
+        <div class="tp-editor-head" id="editorHeadBox">
+          <div class="tp-head-gutter">
+            <button type="button" class="tp-head-fold" id="headFoldBtn" title="Collapse/expand setup SQL">&#9662;</button>
+          </div>
+          <pre class="tp-head-code" id="editorHeadCode"></pre>
+        </div>
+
+        <div class="tp-editor-main" id="editorMainHost"></div>
+      </div>
+
+      <!-- Collapsible Testpad Console Drawer -->
+      <div class="tp-console hidden" id="consoleDrawer">
+        <div class="tp-console-header">
+          <div class="tp-console-tabs">
+            <button type="button" class="tp-console-tab active" data-ctab="results">Test Results</button>
+            <button type="button" class="tp-console-tab" data-ctab="expected">Sample Expected</button>
+            <button type="button" class="tp-console-tab" data-ctab="custom">Custom Query</button>
+          </div>
+          <div class="tp-console-meta">
+            <span class="tp-verdict-chip hidden" id="consoleVerdict">READY</span>
+            <span class="tp-runtime-text" id="consoleRuntime"></span>
+            <button type="button" class="tp-console-close" id="consoleCloseBtn" title="Hide console">&times;</button>
+          </div>
+        </div>
+
+        <div class="tp-console-body">
+          <div class="tp-console-panel" id="consoleResultsPanel">
+            <div class="tp-console-placeholder">Click <strong>run code</strong> to test Sample Case 1, or <strong>submit</strong> to grade all test cases against live MySQL 8.0.</div>
+          </div>
+
+          <div class="tp-console-panel hidden" id="consoleExpectedPanel"></div>
+
+          <div class="tp-console-panel hidden" id="consoleCustomPanel">
+            <p class="tp-custom-help">Run any exploratory SQL (e.g., <code>SELECT * FROM employees;</code> or <code>SHOW TABLES;</code>) directly against this question's pre-loaded schema.</p>
+            <textarea id="customSqlInput" class="tp-custom-textarea" rows="3" placeholder="SELECT * FROM ...;"></textarea>
+            <div class="tp-custom-actions">
+              <button type="button" class="tp-btn tp-btn-outline" id="runCustomSqlBtn">Execute Custom SQL</button>
+            </div>
+            <div id="customSqlOutput" class="tp-custom-output"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Coding Action Bar -->
+      <div class="tp-action-bar">
+        <div class="tp-action-left">
+          <button type="button" class="tp-console-toggle" id="consoleToggleBtn">
+            Console <span id="consoleToggleArrow">&#9650;</span>
+          </button>
+          <label class="tp-custom-check">
+            <input type="checkbox" id="customModeCheckbox" />
+            <span>custom query</span>
+          </label>
+        </div>
+        <div class="tp-action-right">
+          <button type="button" class="tp-reset-code-btn" id="resetCodeBtn" title="Reset SQL editor to blank">&#x21BB;</button>
+          <button type="button" class="tp-btn tp-btn-outline" id="runCodeBtn">run code</button>
+          <button type="button" class="tp-btn tp-btn-primary" id="submitCodeBtn">submit</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Column 3B: MCQ Pane (Authentic Testpad Radio UI) -->
+    <section class="tp-work-pane tp-mcq-pane hidden" id="mcqPane">
+      <div class="tp-mcq-scroll">
+        <h3 class="tp-mcq-heading" id="mcqInfoText">Choose any one</h3>
+        <div class="tp-mcq-divider"></div>
+
+        <div class="tp-mcq-options" id="mcqOptionsList" role="radiogroup" aria-label="Answer choices"></div>
+
+        <button type="button" class="tp-clear-selection" id="clearMcqBtn">Clear selection</button>
+
+        <div class="tp-mcq-feedback hidden" id="mcqFeedbackBox">
+          <div class="tp-mcq-verdict-row">
+            <span class="tp-mcq-verdict-badge" id="mcqVerdictBadge"></span>
+            <span class="tp-mcq-answer-label" id="mcqCorrectLabel"></span>
+          </div>
+          <div class="tp-mcq-explanation" id="mcqExplanationBody"></div>
+        </div>
+      </div>
+
+      <div class="tp-action-bar tp-mcq-footer">
+        <div class="tp-action-left">
+          <span class="tp-mcq-hint-note" id="mcqSavedNote">Select an option and click submit to check instantly.</span>
+        </div>
+        <div class="tp-action-right">
+          <button type="button" class="tp-btn tp-btn-primary" id="submitMcqBtn">submit</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Image Lightbox Modal for ST2 Diagrams -->
+  <div class="tp-lightbox hidden" id="imageLightbox" role="dialog" aria-modal="true">
+    <button type="button" class="tp-lightbox-close" id="lightboxCloseBtn" title="Close image">&times;</button>
+    <img id="lightboxImg" src="" alt="DBMS diagram preview" />
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="tp-toast hidden" id="toastEl" role="status" aria-live="polite"></div>
+
+  <script src="js/storage.js"></script>
+  <script src="js/sql-editor.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
