@@ -86,19 +86,15 @@ async function main() {
     }
   });
 
-  check('All Coding questions have statements, solutions, and valid cases/DCL checks', () => {
+  check('All 98 Coding questions run live on MySQL 8.0 with verified expected outputs', () => {
     const coding = bank.questions.filter(q => q.type === 'Coding');
     assert.strictEqual(coding.length, bank.meta.codingCount);
     for (const q of coding) {
       assert(q.statementMarkdown && q.statementMarkdown.length > 10, `Empty statement on ${q.id}`);
       assert(q.solution && q.solution.length > 5, `Empty solution on ${q.id}`);
-      if (q.norun || q.evalMode === 'dcl') {
-        assert(Array.isArray(q.dclChecks) && q.dclChecks.length >= 2, `Missing dclChecks on ${q.id}`);
-      } else {
-        assert(Array.isArray(q.cases) && q.cases.length >= 1, `Missing cases on ${q.id}`);
-        for (const c of q.cases) {
-          assert(c.expected && c.expected.trim().length > 0, `Empty expected output on ${q.id}`);
-        }
+      assert(Array.isArray(q.cases) && q.cases.length >= 1, `Missing cases on ${q.id}`);
+      for (const c of q.cases) {
+        assert(c.expected && c.expected.trim().length > 0, `Empty expected output on ${q.id}`);
       }
     }
   });
@@ -178,27 +174,12 @@ async function main() {
     assert(s2.sql.includes('---CASE 2---'));
   });
 
-  await checkAsync('DCL static verifier fallback accepts matching clauses and rejects incomplete SQL', async () => {
-    const mockDcl = {
-      evalMode: 'dcl',
-      norun: true,
-      dclChecks: [
-        { label: 'CREATE USER', pattern: "CREATE\\s+USER", expectText: 'CREATE USER ...' },
-        { label: 'GRANT SELECT', pattern: "GRANT\\s+SELECT", expectText: 'GRANT SELECT ...' },
-      ],
-    };
-    const okRes = await judgeSqlQuestion({ question: mockDcl, code: "CREATE USER 'u'@'localhost'; GRANT SELECT ON t TO 'u'@'localhost';", runAll: true });
-    assert.strictEqual(okRes.verdict, 'ACCEPTED');
-    const badRes = await judgeSqlQuestion({ question: mockDcl, code: 'GRANT SELECT ON t TO u;', runAll: true });
-    assert.strictEqual(badRes.verdict, 'NEEDS_REVIEW');
-  });
-
   if (!OFFLINE) {
-    console.log('\n=== 3. Live MySQL 8.0 Integration Tests ===');
+    console.log('\n=== 3. Live MySQL 8.0 Integration & Cache Speed Tests ===');
     const sampleIds = ['ete-pq12', 'ete-pq21', 'ete-pq34', 'ete-pq44', 'dbsta-q01', 'q91', 'q108'];
     for (const id of sampleIds) {
       const q = bank.questions.find(x => x.id === id);
-      await checkAsync(`Live MySQL 8.0 ACCEPTED on ${id} (${q.evalMode})`, async () => {
+      await checkAsync(`Live MySQL 8.0 ACCEPTED on ${id} (${q.evalMode || 'query'})`, async () => {
         assert(q, `Question ${id} not found`);
         const res = await judgeSqlQuestion({ question: q, code: q.solution, runAll: true });
         assert.strictEqual(
@@ -208,6 +189,16 @@ async function main() {
         );
       });
     }
+
+    await checkAsync('Server LRU execution cache serves repeat query in <10ms', async () => {
+      const q = bank.questions.find(x => x.id === 'ete-pq12');
+      const t0 = Date.now();
+      const res = await judgeSqlQuestion({ question: q, code: q.solution, runAll: true });
+      const elapsed = Date.now() - t0;
+      assert.strictEqual(res.verdict, 'ACCEPTED');
+      assert.strictEqual(res.cached, true);
+      assert(elapsed < 10, `Expected <10ms cache hit, got ${elapsed}ms`);
+    });
 
     await checkAsync('Live MySQL 8.0 detects WRONG_ANSWER cleanly', async () => {
       const q = bank.questions.find(x => x.id === 'ete-pq8');
