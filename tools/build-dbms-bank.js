@@ -382,29 +382,29 @@ async function main() {
       sr: idx + 1,
       id: q.id,
       topicId: q.topicId,
-      topicTitle: topicTitleMap.get(q.topicId),
-      topicIndex: c.total,
-      subTopic: q.subTopic,
+      subTopic: q.subTopic || undefined,
       source: q.source,
-      sourceLabel: q.sourceLabel,
       title: q.title,
-      shortTitle: q.shortTitle,
       type: q.type,
       statementMarkdown: q.statementMarkdown,
-      images: q.images || [],
     };
+    if (q.images && q.images.length) clean.images = q.images;
 
     if (q.type === 'Coding') {
-      clean.evalMode = q.evalMode;
-      if (q.norun) clean.norun = true;
+      if (q.evalMode && q.evalMode !== 'query') clean.evalMode = q.evalMode;
       if (q.pre) clean.pre = q.pre;
-      clean.headCode = q.headCode;
-      clean.hint = q.hint;
+      if (q.headCode) clean.headCode = q.headCode;
+      if (q.hint) clean.hint = q.hint;
       clean.solution = q.solution;
-      if (q.dclChecks) clean.dclChecks = q.dclChecks;
-      clean.cases = q.cases;
+      clean.cases = (q.cases || []).map(c => {
+        const outCase = { expected: c.expected };
+        if (c.label && c.label !== 'Sample Case 1') outCase.label = c.label;
+        if (c.mut) outCase.mut = c.mut;
+        if (c.check) outCase.check = c.check;
+        if (c.hidden) outCase.hidden = true;
+        return outCase;
+      });
     } else {
-      clean.infoText = q.infoText || 'Choose any one';
       clean.options = q.options;
       clean.answer = q.answer;
       clean.explanation = q.explanation;
@@ -437,7 +437,7 @@ async function main() {
   };
 
   fs.mkdirSync(path.dirname(OUT_PATH), { recursive: true });
-  fs.writeFileSync(OUT_PATH, JSON.stringify(output, null, 2));
+  fs.writeFileSync(OUT_PATH, JSON.stringify(output));
 
   console.log('\n=== TestSQL Bank Built Successfully ===');
   console.log(`Output: ${OUT_PATH}`);
