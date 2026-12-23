@@ -1,564 +1,264 @@
 /**
- * Testpad-style MySQL 8.0 SQL Editor:
- *  - Live SQL syntax highlighting (keywords, types, functions, strings, numbers, comments, @vars)
- *  - Synced line-number gutter starting at 1
- *  - Word/pause-grouped Undo & Redo stack (Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z)
- *  - Tab / Shift+Tab indentation & auto-indent on Enter
- *  - Dynamic schema-aware SQL autocomplete popup (keywords + parsed tables & columns)
+ * Fast Testpad-style MySQL 8.0 Editor:
+ *  - rAF-coalesced syntax highlighting & dirty-checked line gutter
+ *  - Word/pause-grouped Undo/Redo, Tab/Shift+Tab indent, Enter auto-indent
+ *  - Schema-aware autocomplete (tables, columns, locals, MySQL keywords/functions/types)
  */
 (function () {
-  const SQL_KEYWORDS = new Set([
-    'SELECT', 'FROM', 'WHERE', 'INSERT', 'INTO', 'VALUES', 'UPDATE', 'SET', 'DELETE',
-    'CREATE', 'ALTER', 'DROP', 'TRUNCATE', 'TABLE', 'VIEW', 'INDEX', 'DATABASE', 'USER',
-    'PROCEDURE', 'FUNCTION', 'TRIGGER', 'RETURNS', 'RETURN', 'BEGIN', 'END', 'DECLARE',
-    'DELIMITER', 'CALL', 'DETERMINISTIC', 'READS', 'SQL', 'DATA', 'MODIFIES', 'NO',
-    'JOIN', 'INNER', 'LEFT', 'RIGHT', 'OUTER', 'CROSS', 'NATURAL', 'ON', 'USING', 'AS',
-    'GROUP', 'BY', 'HAVING', 'ORDER', 'ASC', 'DESC', 'LIMIT', 'OFFSET', 'DISTINCT',
-    'UNION', 'ALL', 'INTERSECT', 'EXCEPT', 'EXISTS', 'IN', 'NOT', 'AND', 'OR', 'XOR',
-    'BETWEEN', 'LIKE', 'RLIKE', 'REGEXP', 'IS', 'NULL', 'TRUE', 'FALSE', 'ANY', 'SOME',
-    'CASE', 'WHEN', 'THEN', 'ELSE', 'ELSEIF', 'IF', 'ENDIF', 'WHILE', 'DO', 'LOOP',
-    'LEAVE', 'ITERATE', 'REPEAT', 'UNTIL', 'FOR', 'EACH', 'ROW', 'BEFORE', 'AFTER',
-    'NEW', 'OLD', 'CURSOR', 'OPEN', 'FETCH', 'CLOSE', 'HANDLER', 'CONTINUE', 'EXIT',
-    'FOUND', 'SQLEXCEPTION', 'SQLWARNING', 'SQLSTATE', 'SIGNAL', 'RESIGNAL',
-    'GET', 'DIAGNOSTICS', 'CONDITION', 'MESSAGE_TEXT', 'RETURNED_SQLSTATE',
-    'PRIMARY', 'FOREIGN', 'KEY', 'REFERENCES', 'UNIQUE', 'CHECK', 'DEFAULT',
-    'AUTO_INCREMENT', 'CONSTRAINT', 'ADD', 'COLUMN', 'MODIFY', 'CHANGE', 'RENAME', 'TO',
-    'WITH', 'OPTION', 'CASCADED', 'LOCAL', 'CASCADE', 'RESTRICT',
-    'GRANT', 'REVOKE', 'PRIVILEGES', 'IDENTIFIED', 'SHOW', 'DESCRIBE', 'EXPLAIN',
-    'START', 'TRANSACTION', 'COMMIT', 'ROLLBACK', 'SAVEPOINT', 'RELEASE',
-    'OUT', 'INOUT', 'DUPLICATE', 'IGNORE', 'REPLACE', 'IFNULL', 'OVER', 'PARTITION',
-  ]);
+  const KW = new Set('SELECT FROM WHERE INSERT INTO VALUES UPDATE SET DELETE CREATE ALTER DROP TRUNCATE TABLE VIEW INDEX DATABASE USER PROCEDURE FUNCTION TRIGGER RETURNS RETURN BEGIN END DECLARE DELIMITER CALL DETERMINISTIC READS SQL DATA MODIFIES NO JOIN INNER LEFT RIGHT OUTER CROSS NATURAL ON USING AS GROUP BY HAVING ORDER ASC DESC LIMIT OFFSET DISTINCT UNION ALL INTERSECT EXCEPT EXISTS IN NOT AND OR XOR BETWEEN LIKE RLIKE REGEXP IS NULL TRUE FALSE ANY SOME CASE WHEN THEN ELSE ELSEIF IF WHILE DO LOOP LEAVE ITERATE REPEAT UNTIL FOR EACH ROW BEFORE AFTER NEW OLD CURSOR OPEN FETCH CLOSE HANDLER CONTINUE EXIT FOUND SQLEXCEPTION SQLWARNING SQLSTATE SIGNAL RESIGNAL GET DIAGNOSTICS CONDITION MESSAGE_TEXT RETURNED_SQLSTATE PRIMARY FOREIGN KEY REFERENCES UNIQUE CHECK DEFAULT AUTO_INCREMENT CONSTRAINT ADD COLUMN MODIFY CHANGE RENAME TO WITH OPTION CASCADED LOCAL CASCADE RESTRICT GRANT REVOKE PRIVILEGES IDENTIFIED SHOW DESCRIBE EXPLAIN START TRANSACTION COMMIT ROLLBACK SAVEPOINT RELEASE OUT INOUT DUPLICATE IGNORE REPLACE OVER PARTITION'.split(' '));
+  const TY = new Set('INT INTEGER TINYINT SMALLINT MEDIUMINT BIGINT DECIMAL NUMERIC FLOAT DOUBLE REAL BIT BOOL BOOLEAN CHAR VARCHAR TEXT TINYTEXT MEDIUMTEXT LONGTEXT ENUM DATE DATETIME TIMESTAMP TIME YEAR BLOB JSON'.split(' '));
+  const FN = new Set('COUNT SUM AVG MIN MAX ROUND FLOOR CEIL CEILING ABS MOD POWER CONCAT CONCAT_WS SUBSTRING SUBSTR LEFT RIGHT LENGTH CHAR_LENGTH UPPER LOWER UCASE LCASE TRIM LTRIM RTRIM REPLACE INSTR LOCATE COALESCE IFNULL NULLIF IF CAST CONVERT NOW CURDATE CURRENT_DATE CURTIME DATEDIFF DATE_ADD DATE_SUB DATE_FORMAT YEAR MONTH DAY DAYNAME MONTHNAME TIMESTAMPDIFF ROW_NUMBER RANK DENSE_RANK LAG LEAD GROUP_CONCAT DATABASE USER VERSION'.split(' '));
 
-  const SQL_TYPES = new Set([
-    'INT', 'INTEGER', 'TINYINT', 'SMALLINT', 'MEDIUMINT', 'BIGINT',
-    'DECIMAL', 'NUMERIC', 'FLOAT', 'DOUBLE', 'REAL', 'BIT', 'BOOL', 'BOOLEAN',
-    'CHAR', 'VARCHAR', 'TEXT', 'TINYTEXT', 'MEDIUMTEXT', 'LONGTEXT', 'ENUM',
-    'DATE', 'DATETIME', 'TIMESTAMP', 'TIME', 'YEAR', 'BLOB', 'JSON',
-  ]);
+  const BASE_AC = [
+    ...Array.from(KW, l => ({ l, k: 'keyword' })),
+    ...Array.from(FN, l => ({ l, k: 'function' })),
+    ...Array.from(TY, l => ({ l, k: 'type' })),
+  ];
+  const KIND_RANK = { table: 1, column: 2, local: 3, keyword: 4, function: 5, type: 6 };
+  const TOK_RE = /(--[^\n]*|#[^\n]*|\/\*[\s\S]*?\*\/|'(?:\\.|''|[^'\\])*'|"(?:\\.|""|[^"\\])*"|`[^`]*`|@[A-Za-z_]\w*|\b\d+(?:\.\d+)?\b|\b[A-Za-z_]\w*\b)/g;
 
-  const SQL_FUNCTIONS = new Set([
-    'COUNT', 'SUM', 'AVG', 'MIN', 'MAX', 'ROUND', 'FLOOR', 'CEIL', 'CEILING', 'ABS', 'MOD', 'POWER',
-    'CONCAT', 'CONCAT_WS', 'SUBSTRING', 'SUBSTR', 'LEFT', 'RIGHT', 'LENGTH', 'CHAR_LENGTH',
-    'UPPER', 'LOWER', 'UCASE', 'LCASE', 'TRIM', 'LTRIM', 'RTRIM', 'REPLACE', 'INSTR', 'LOCATE',
-    'COALESCE', 'IFNULL', 'NULLIF', 'IF', 'CAST', 'CONVERT',
-    'NOW', 'CURDATE', 'CURRENT_DATE', 'CURTIME', 'DATEDIFF', 'DATE_ADD', 'DATE_SUB', 'DATE_FORMAT',
-    'YEAR', 'MONTH', 'DAY', 'DAYNAME', 'MONTHNAME', 'TIMESTAMPDIFF',
-    'ROW_NUMBER', 'RANK', 'DENSE_RANK', 'LAG', 'LEAD', 'GROUP_CONCAT', 'DATABASE', 'USER', 'VERSION',
-  ]);
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-  function escapeHtml(str) {
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
-  }
-
-  /**
-   * Lightweight, single-pass MySQL tokenizer producing syntax-highlighted HTML.
-   */
   function highlightSql(src) {
     const text = String(src || '');
-    const tokenRe =
-      /(--[^\n]*|#[^\n]*|\/\*[\s\S]*?\*\/|'(?:\\.|''|[^'\\])*'|"(?:\\.|""|[^"\\])*"|`[^`]*`|@[a-zA-Z_][a-zA-Z0-9_]*|\b\d+(?:\.\d+)?\b|\b[A-Za-z_][A-Za-z0-9_]*\b)/g;
-
-    let out = '';
-    let last = 0;
-    let m;
-
-    while ((m = tokenRe.exec(text)) !== null) {
-      if (m.index > last) {
-        out += escapeHtml(text.slice(last, m.index));
+    let out = '', last = 0, m;
+    TOK_RE.lastIndex = 0;
+    while ((m = TOK_RE.exec(text)) !== null) {
+      if (m.index > last) out += esc(text.slice(last, m.index));
+      const t = m[0], e = esc(t), c0 = t[0];
+      if (c0 === '-' || c0 === '#' || (c0 === '/' && t[1] === '*')) out += `<span class="sc">${e}</span>`;
+      else if (c0 === "'" || c0 === '"') out += `<span class="ss">${e}</span>`;
+      else if (c0 === '@') out += `<span class="sv">${e}</span>`;
+      else if (c0 >= '0' && c0 <= '9') out += `<span class="sn">${e}</span>`;
+      else if (c0 === '`') out += e;
+      else {
+        const up = t.toUpperCase();
+        out += TY.has(up) ? `<span class="st">${e}</span>`
+          : KW.has(up) ? `<span class="sk">${e}</span>`
+          : FN.has(up) ? `<span class="sf">${e}</span>` : e;
       }
-      const tok = m[0];
-      const esc = escapeHtml(tok);
-
-      if (tok.startsWith('--') || tok.startsWith('#') || tok.startsWith('/*')) {
-        out += `<span class="sql-cmt">${esc}</span>`;
-      } else if (tok.startsWith("'") || tok.startsWith('"')) {
-        out += `<span class="sql-str">${esc}</span>`;
-      } else if (tok.startsWith('@')) {
-        out += `<span class="sql-var">${esc}</span>`;
-      } else if (/^\d/.test(tok)) {
-        out += `<span class="sql-num">${esc}</span>`;
-      } else if (tok.startsWith('`')) {
-        out += esc;
-      } else {
-        const up = tok.toUpperCase();
-        if (SQL_TYPES.has(up)) {
-          out += `<span class="sql-type">${esc}</span>`;
-        } else if (SQL_KEYWORDS.has(up)) {
-          out += `<span class="sql-kw">${esc}</span>`;
-        } else if (SQL_FUNCTIONS.has(up)) {
-          out += `<span class="sql-fn">${esc}</span>`;
-        } else {
-          out += esc;
-        }
-      }
-      last = tokenRe.lastIndex;
+      last = TOK_RE.lastIndex;
     }
-
-    if (last < text.length) {
-      out += escapeHtml(text.slice(last));
-    }
-    return out + '\n';
+    return (last < text.length ? out + esc(text.slice(last)) : out) + '\n';
   }
 
-  /**
-   * Parse table names and column names out of CREATE TABLE setup SQL for autocomplete.
-   */
-  function extractSchemaSymbols(headCode) {
-    const tables = new Set();
-    const columns = new Set();
-    const src = String(headCode || '');
-
-    const tableRe = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?([A-Za-z_][A-Za-z0-9_]*)`?\s*\(([\s\S]*?)\)\s*;/gi;
-    let m;
-    while ((m = tableRe.exec(src)) !== null) {
+  function extractSchema(sql) {
+    const tables = new Set(), cols = new Set(), s = String(sql || '');
+    for (const m of s.matchAll(/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?([A-Za-z_]\w*)`?\s*\(([\s\S]*?)\)\s*;/gi)) {
       tables.add(m[1]);
-      const body = m[2];
-      const lines = body.split('\n');
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        if (/^(PRIMARY|FOREIGN|UNIQUE|KEY|CONSTRAINT|CHECK|INDEX)\b/i.test(trimmed)) continue;
-        const colMatch = trimmed.match(/^`?([A-Za-z_][A-Za-z0-9_]*)`?\s+[A-Za-z]+/);
-        if (colMatch) columns.add(colMatch[1]);
+      for (const ln of m[2].split('\n')) {
+        const tr = ln.trim();
+        if (!tr || /^(PRIMARY|FOREIGN|UNIQUE|KEY|CONSTRAINT|CHECK|INDEX)\b/i.test(tr)) continue;
+        const cm = tr.match(/^`?([A-Za-z_]\w*)`?\s+[A-Za-z]+/);
+        if (cm) cols.add(cm[1]);
       }
     }
-
-    const routineRe = /DROP\s+(?:PROCEDURE|FUNCTION|TRIGGER|VIEW)\s+IF\s+EXISTS\s+`?([A-Za-z_][A-Za-z0-9_]*)`?/gi;
-    while ((m = routineRe.exec(src)) !== null) {
-      tables.add(m[1]);
-    }
-
+    for (const m of s.matchAll(/DROP\s+(?:PROCEDURE|FUNCTION|TRIGGER|VIEW)\s+IF\s+EXISTS\s+`?([A-Za-z_]\w*)`?/gi)) tables.add(m[1]);
     return {
-      tables: Array.from(tables),
-      columns: Array.from(columns),
+      list: [...Array.from(tables, l => ({ l, k: 'table' })), ...Array.from(cols, l => ({ l, k: 'column' }))],
+      tableCount: tables.size,
     };
   }
 
-  const BASE_COMPLETIONS = [
-    ...Array.from(SQL_KEYWORDS).map(w => ({ label: w, kind: 'keyword' })),
-    ...Array.from(SQL_FUNCTIONS).map(w => ({ label: w, kind: 'function' })),
-    ...Array.from(SQL_TYPES).map(w => ({ label: w, kind: 'type' })),
-  ];
-
   class TestSQLEditor {
-    constructor(hostEl, options = {}) {
-      this.host = hostEl;
-      this.onChange = options.onChange || (() => {});
-      this.onRun = options.onRun || (() => {});
-      this.onSubmit = options.onSubmit || (() => {});
-      this.schemaCompletions = [];
+    constructor(host, opts = {}) {
+      this.onChange = opts.onChange || (() => {});
+      this.onRun = opts.onRun || (() => {});
+      this.onSubmit = opts.onSubmit || (() => {});
+      this.schemaAc = [];
+      this.stack = [{ v: '', s: 0, e: 0 }];
+      this.idx = 0;
+      this.lastSnap = 0;
+      this.lastLines = 0;
+      this.rafId = 0;
+      this.ac = { open: false, items: [], sel: 0, start: 0 };
 
-      // Custom word/pause-grouped undo/redo stack
-      this.undoStack = [{ val: '', start: 0, end: 0 }];
-      this.undoIndex = 0;
-      this.lastSnapTime = 0;
+      host.innerHTML = `<div class="sqled"><div class="sqled-gut" aria-hidden="true"></div><div class="sqled-stage"><pre class="sqled-hi" aria-hidden="true"></pre><textarea class="sqled-ta" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="-- Write your MySQL 8.0 query or stored program here...\n-- Ctrl+Space autocomplete · Ctrl+Enter run · Ctrl+Shift+Enter submit"></textarea><div class="sqled-ac hidden"></div></div></div>`;
+      this.gut = host.querySelector('.sqled-gut');
+      this.stage = host.querySelector('.sqled-stage');
+      this.pre = host.querySelector('.sqled-hi');
+      this.ta = host.querySelector('.sqled-ta');
+      this.pop = host.querySelector('.sqled-ac');
 
-      // Autocomplete state
-      this.acItems = [];
-      this.acSelected = 0;
-      this.acOpen = false;
-      this.acPrefixStart = 0;
-
-      this._buildDom();
-      this._bindEvents();
+      this.ta.addEventListener('input', () => {
+        this._snap(false);
+        this._scheduleRender();
+        this._updateAc(false);
+        this.onChange(this.ta.value);
+      });
+      this.ta.addEventListener('scroll', () => {
+        this.pre.scrollTop = this.gut.scrollTop = this.ta.scrollTop;
+        this.pre.scrollLeft = this.ta.scrollLeft;
+        if (this.ac.open) this._closeAc();
+      });
+      this.ta.addEventListener('keydown', e => this._onKey(e));
+      this.ta.addEventListener('blur', () => setTimeout(() => this._closeAc(), 120));
+      this.ta.addEventListener('click', () => { if (this.ac.open) this._closeAc(); });
+      this.pop.addEventListener('mousedown', e => {
+        const row = e.target.closest('.ac-row');
+        if (row) { e.preventDefault(); this._acceptAc(this.ac.items[Number(row.dataset.i)]); }
+      });
       this._render();
     }
 
-    _buildDom() {
-      this.host.innerHTML = '';
+    _onKey(e) {
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key === 'Enter') { e.preventDefault(); this._closeAc(); (e.shiftKey ? this.onSubmit : this.onRun)(); return; }
+      if (mod && e.code === 'Space') { e.preventDefault(); this._updateAc(true); return; }
 
-      this.wrap = document.createElement('div');
-      this.wrap.className = 'sqled-wrap';
-
-      this.gutter = document.createElement('div');
-      this.gutter.className = 'sqled-gutter';
-      this.gutter.setAttribute('aria-hidden', 'true');
-
-      this.stage = document.createElement('div');
-      this.stage.className = 'sqled-stage';
-
-      this.pre = document.createElement('pre');
-      this.pre.className = 'sqled-highlight';
-      this.pre.setAttribute('aria-hidden', 'true');
-
-      this.textarea = document.createElement('textarea');
-      this.textarea.className = 'sqled-textarea';
-      this.textarea.spellcheck = false;
-      this.textarea.autocapitalize = 'off';
-      this.textarea.autocomplete = 'off';
-      this.textarea.placeholder = '-- Write your MySQL 8.0 query or stored program here...\n-- Tip: Ctrl+Space for autocomplete, Ctrl+Enter to run, Ctrl+Shift+Enter to submit';
-
-      this.acPopup = document.createElement('div');
-      this.acPopup.className = 'sqled-ac hidden';
-
-      this.stage.appendChild(this.pre);
-      this.stage.appendChild(this.textarea);
-      this.stage.appendChild(this.acPopup);
-
-      this.wrap.appendChild(this.gutter);
-      this.wrap.appendChild(this.stage);
-      this.host.appendChild(this.wrap);
-    }
-
-    _bindEvents() {
-      this.textarea.addEventListener('input', () => {
-        this._pushHistory(false);
-        this._render();
-        this._updateAutocomplete(false);
-        this.onChange(this.textarea.value);
-      });
-
-      this.textarea.addEventListener('scroll', () => {
-        this.pre.scrollTop = this.textarea.scrollTop;
-        this.pre.scrollLeft = this.textarea.scrollLeft;
-        this.gutter.scrollTop = this.textarea.scrollTop;
-        if (this.acOpen) this._closeAutocomplete();
-      });
-
-      this.textarea.addEventListener('keydown', e => this._handleKeyDown(e));
-      this.textarea.addEventListener('blur', () => {
-        setTimeout(() => this._closeAutocomplete(), 130);
-      });
-      this.textarea.addEventListener('click', () => {
-        if (this.acOpen) this._closeAutocomplete();
-      });
-    }
-
-    _handleKeyDown(e) {
-      // Ctrl+Shift+Enter -> Submit
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === 'Enter') {
-        e.preventDefault();
-        this._closeAutocomplete();
-        this.onSubmit();
-        return;
+      if (this.ac.open) {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          this.ac.sel = (this.ac.sel + (e.key === 'ArrowDown' ? 1 : -1) + this.ac.items.length) % this.ac.items.length;
+          return this._renderAc();
+        }
+        if (e.key === 'Tab' || e.key === 'Enter') { e.preventDefault(); return this._acceptAc(this.ac.items[this.ac.sel]); }
+        if (e.key === 'Escape') { e.preventDefault(); return this._closeAc(); }
       }
 
-      // Ctrl+Enter -> Run
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === 'Enter') {
-        e.preventDefault();
-        this._closeAutocomplete();
-        this.onRun();
-        return;
-      }
-
-      // Ctrl+Space -> explicit autocomplete
-      if ((e.ctrlKey || e.metaKey) && e.code === 'Space') {
-        e.preventDefault();
-        this._updateAutocomplete(true);
-        return;
-      }
-
-      // Autocomplete navigation
-      if (this.acOpen) {
-        if (e.key === 'ArrowDown') {
-          e.preventDefault();
-          this.acSelected = (this.acSelected + 1) % this.acItems.length;
-          this._renderAcPopup();
-          return;
-        }
-        if (e.key === 'ArrowUp') {
-          e.preventDefault();
-          this.acSelected = (this.acSelected - 1 + this.acItems.length) % this.acItems.length;
-          this._renderAcPopup();
-          return;
-        }
-        if (e.key === 'Tab' || e.key === 'Enter') {
-          e.preventDefault();
-          this._acceptAutocomplete(this.acItems[this.acSelected]);
-          return;
-        }
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          this._closeAutocomplete();
-          return;
-        }
-      }
-
-      // Undo / Redo
-      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      if (mod && !e.altKey) {
         const k = e.key.toLowerCase();
-        if (k === 'z' && !e.shiftKey) {
-          e.preventDefault();
-          this.undo();
-          return;
-        }
-        if (k === 'y' || (k === 'z' && e.shiftKey)) {
-          e.preventDefault();
-          this.redo();
-          return;
-        }
+        if (k === 'z' && !e.shiftKey) { e.preventDefault(); return this._stepHistory(-1); }
+        if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); return this._stepHistory(1); }
       }
-
-      // Tab / Shift+Tab indentation
-      if (e.key === 'Tab') {
-        e.preventDefault();
-        this._indentSelection(e.shiftKey);
-        return;
-      }
-
-      // Auto-indent on Enter
+      if (e.key === 'Tab') { e.preventDefault(); return this._indent(e.shiftKey); }
       if (e.key === 'Enter') {
-        const val = this.textarea.value;
-        const pos = this.textarea.selectionStart;
-        const lineStart = val.lastIndexOf('\n', pos - 1) + 1;
-        const currentLine = val.slice(lineStart, pos);
-        const indent = (currentLine.match(/^(\s*)/) || ['', ''])[1];
-        const extra = /\bBEGIN\s*$/i.test(currentLine.trim()) ? '  ' : '';
-        if (indent || extra) {
-          e.preventDefault();
-          this._insertText('\n' + indent + extra);
-        }
+        const v = this.ta.value, p = this.ta.selectionStart;
+        const ln = v.slice(v.lastIndexOf('\n', p - 1) + 1, p);
+        const ind = (ln.match(/^\s*/) || [''])[0] + (/\bBEGIN\s*$/i.test(ln.trim()) ? '  ' : '');
+        if (ind) { e.preventDefault(); this._insert('\n' + ind); }
       }
     }
 
-    _insertText(str) {
-      const el = this.textarea;
-      const start = el.selectionStart;
-      const end = el.selectionEnd;
-      el.value = el.value.slice(0, start) + str + el.value.slice(end);
-      const nextPos = start + str.length;
-      el.selectionStart = el.selectionEnd = nextPos;
-      this._pushHistory(true);
-      this._render();
-      this.onChange(el.value);
+    _insert(str) {
+      const el = this.ta, s = el.selectionStart, end = el.selectionEnd;
+      el.value = el.value.slice(0, s) + str + el.value.slice(end);
+      el.selectionStart = el.selectionEnd = s + str.length;
+      this._snap(true); this._render(); this.onChange(el.value);
     }
 
-    _indentSelection(outdent) {
-      const el = this.textarea;
-      const val = el.value;
-      const start = el.selectionStart;
-      const end = el.selectionEnd;
-
-      if (start === end && !outdent) {
-        this._insertText('  ');
-        return;
-      }
-
-      const lineStart = val.lastIndexOf('\n', start - 1) + 1;
-      const lineEndIdx = val.indexOf('\n', end);
-      const blockEnd = lineEndIdx === -1 ? val.length : lineEndIdx;
-      const block = val.slice(lineStart, blockEnd);
-      const lines = block.split('\n');
-
-      const transformed = lines.map(line => {
-        if (outdent) {
-          if (line.startsWith('  ')) return line.slice(2);
-          if (line.startsWith('\t') || line.startsWith(' ')) return line.slice(1);
-          return line;
-        }
-        return '  ' + line;
-      });
-
-      const nextBlock = transformed.join('\n');
-      el.value = val.slice(0, lineStart) + nextBlock + val.slice(blockEnd);
-      el.selectionStart = lineStart;
-      el.selectionEnd = lineStart + nextBlock.length;
-      this._pushHistory(true);
-      this._render();
-      this.onChange(el.value);
+    _indent(outdent) {
+      const el = this.ta, v = el.value, s = el.selectionStart, end = el.selectionEnd;
+      if (s === end && !outdent) return this._insert('  ');
+      const ls = v.lastIndexOf('\n', s - 1) + 1;
+      const le = v.indexOf('\n', end);
+      const be = le === -1 ? v.length : le;
+      const next = v.slice(ls, be).split('\n').map(l => outdent ? l.replace(/^(?: {1,2}|\t)/, '') : '  ' + l).join('\n');
+      el.value = v.slice(0, ls) + next + v.slice(be);
+      el.selectionStart = ls; el.selectionEnd = ls + next.length;
+      this._snap(true); this._render(); this.onChange(el.value);
     }
 
-    _pushHistory(force) {
-      const now = Date.now();
-      const val = this.textarea.value;
-      const snap = { val, start: this.textarea.selectionStart, end: this.textarea.selectionEnd };
-      const cur = this.undoStack[this.undoIndex];
-      if (cur && cur.val === val) return;
-
-      // Discard redo tail
-      if (this.undoIndex < this.undoStack.length - 1) {
-        this.undoStack = this.undoStack.slice(0, this.undoIndex + 1);
-      }
-
-      const wordBreak = /[\s;(),]$/.test(val.slice(0, snap.start));
-      if (!force && cur && now - this.lastSnapTime < 650 && !wordBreak && Math.abs(val.length - cur.val.length) <= 2) {
-        this.undoStack[this.undoIndex] = snap;
+    _snap(force) {
+      const now = Date.now(), v = this.ta.value, cur = this.stack[this.idx];
+      if (cur?.v === v) return;
+      const item = { v, s: this.ta.selectionStart, e: this.ta.selectionEnd };
+      if (this.idx < this.stack.length - 1) this.stack.length = this.idx + 1;
+      const brk = /[\s;(),]$/.test(v.slice(0, item.s));
+      if (!force && cur && now - this.lastSnap < 650 && !brk && Math.abs(v.length - cur.v.length) <= 2) {
+        this.stack[this.idx] = item;
       } else {
-        this.undoStack.push(snap);
-        if (this.undoStack.length > 150) {
-          this.undoStack.shift();
-        }
-        this.undoIndex = this.undoStack.length - 1;
+        this.stack.push(item);
+        if (this.stack.length > 120) this.stack.shift();
+        this.idx = this.stack.length - 1;
       }
-      this.lastSnapTime = now;
+      this.lastSnap = now;
     }
 
-    undo() {
-      if (this.undoIndex <= 0) return;
-      this.undoIndex--;
-      const snap = this.undoStack[this.undoIndex];
-      this.textarea.value = snap.val;
-      this.textarea.selectionStart = snap.start;
-      this.textarea.selectionEnd = snap.end;
+    _stepHistory(delta) {
+      const next = this.idx + delta;
+      if (next < 0 || next >= this.stack.length) return;
+      this.idx = next;
+      const snap = this.stack[next];
+      this.ta.value = snap.v;
+      this.ta.selectionStart = snap.s;
+      this.ta.selectionEnd = snap.e;
       this._render();
-      this.onChange(snap.val);
-    }
-
-    redo() {
-      if (this.undoIndex >= this.undoStack.length - 1) return;
-      this.undoIndex++;
-      const snap = this.undoStack[this.undoIndex];
-      this.textarea.value = snap.val;
-      this.textarea.selectionStart = snap.start;
-      this.textarea.selectionEnd = snap.end;
-      this._render();
-      this.onChange(snap.val);
+      this.onChange(snap.v);
     }
 
     setSchema(headCode) {
-      const { tables, columns } = extractSchemaSymbols(headCode);
-      const list = [];
-      for (const t of tables) list.push({ label: t, kind: 'table' });
-      for (const c of columns) list.push({ label: c, kind: 'column' });
-      this.schemaCompletions = list;
+      const parsed = extractSchema(headCode);
+      this.schemaAc = parsed.list;
+      return parsed.tableCount;
     }
 
     setValue(val) {
-      const text = String(val || '');
-      this.textarea.value = text;
-      this.undoStack = [{ val: text, start: text.length, end: text.length }];
-      this.undoIndex = 0;
-      this._closeAutocomplete();
+      const v = String(val || '');
+      this.ta.value = v;
+      this.stack = [{ v, s: v.length, e: v.length }];
+      this.idx = 0;
+      this._closeAc();
       this._render();
     }
 
-    getValue() {
-      return this.textarea.value;
-    }
+    getValue() { return this.ta.value; }
+    focus() { this.ta.focus(); }
 
-    focus() {
-      this.textarea.focus();
+    _scheduleRender() {
+      if (this.rafId) return;
+      this.rafId = requestAnimationFrame(() => { this.rafId = 0; this._render(); });
     }
 
     _render() {
-      const val = this.textarea.value;
-      this.pre.innerHTML = highlightSql(val);
-      const lineCount = Math.max(1, val.split('\n').length);
-      let nums = '';
-      for (let i = 1; i <= lineCount; i++) {
-        nums += i + '\n';
+      const v = this.ta.value;
+      this.pre.innerHTML = highlightSql(v);
+      let lines = 1;
+      for (let i = 0; i < v.length; i++) if (v.charCodeAt(i) === 10) lines++;
+      if (lines !== this.lastLines) {
+        this.lastLines = lines;
+        let out = '';
+        for (let i = 1; i <= lines; i++) out += i + '\n';
+        this.gut.textContent = out;
       }
-      this.gutter.textContent = nums;
     }
 
-    _updateAutocomplete(explicit) {
-      const el = this.textarea;
-      const pos = el.selectionStart;
-      if (pos !== el.selectionEnd) {
-        this._closeAutocomplete();
-        return;
+    _updateAc(explicit) {
+      const el = this.ta, p = el.selectionStart;
+      if (p !== el.selectionEnd) return this._closeAc();
+      const wm = el.value.slice(0, p).match(/([A-Za-z_]\w*)$/);
+      const prefix = wm ? wm[1] : '';
+      if (!explicit && prefix.length < 2) return this._closeAc();
+
+      const low = prefix.toLowerCase(), seen = new Set(), items = [];
+      const locals = (el.value.match(/\b[A-Za-z_]\w{2,}\b/g) || [])
+        .filter(w => w.toLowerCase() !== low && !KW.has(w.toUpperCase()))
+        .map(l => ({ l, k: 'local' }));
+
+      for (const it of [...this.schemaAc, ...locals, ...BASE_AC]) {
+        const il = it.l.toLowerCase();
+        if (seen.has(il) || (prefix && il === low)) continue;
+        if (!prefix || il.startsWith(low)) { seen.add(il); items.push(it); }
       }
+      if (!items.length) return this._closeAc();
 
-      const before = el.value.slice(0, pos);
-      const wordMatch = before.match(/([A-Za-z_][A-Za-z0-9_]*)$/);
-      if (!wordMatch) {
-        if (!explicit) {
-          this._closeAutocomplete();
-          return;
-        }
-      }
-      const prefix = wordMatch ? wordMatch[1] : '';
-      if (!explicit && prefix.length < 2) {
-        this._closeAutocomplete();
-        return;
-      }
+      items.sort((a, b) => (KIND_RANK[a.k] - KIND_RANK[b.k]) || a.l.localeCompare(b.l));
+      this.ac = { open: true, items: items.slice(0, 9), sel: 0, start: p - prefix.length };
 
-      const lowerPrefix = prefix.toLowerCase();
-      // Gather local identifiers from user's own SQL too
-      const localIds = new Set();
-      const idMatches = el.value.match(/\b[A-Za-z_][A-Za-z0-9_]{2,}\b/g) || [];
-      for (const id of idMatches) {
-        if (id.toLowerCase() !== lowerPrefix && !SQL_KEYWORDS.has(id.toUpperCase())) {
-          localIds.add(id);
-        }
-      }
-
-      const pool = [
-        ...this.schemaCompletions,
-        ...Array.from(localIds).map(l => ({ label: l, kind: 'local' })),
-        ...BASE_COMPLETIONS,
-      ];
-
-      const seen = new Set();
-      const matches = [];
-      for (const item of pool) {
-        const low = item.label.toLowerCase();
-        if (seen.has(low)) continue;
-        if (prefix && low === lowerPrefix) continue;
-        if (!prefix || low.startsWith(lowerPrefix)) {
-          seen.add(low);
-          matches.push(item);
-        }
-      }
-
-      if (!matches.length) {
-        this._closeAutocomplete();
-        return;
-      }
-
-      // Prioritize tables/columns first, then startsWith keywords
-      const kindRank = { table: 1, column: 2, local: 3, keyword: 4, function: 5, type: 6 };
-      matches.sort((a, b) => (kindRank[a.kind] || 9) - (kindRank[b.kind] || 9) || a.label.localeCompare(b.label));
-
-      this.acItems = matches.slice(0, 10);
-      this.acSelected = 0;
-      this.acPrefixStart = pos - prefix.length;
-      this.acOpen = true;
-      this._positionAcPopup(pos);
-      this._renderAcPopup();
+      const before = el.value.slice(0, p).split('\n');
+      const top = Math.max(24, 12 + before.length * 20.15 - el.scrollTop);
+      const left = Math.max(10, Math.min(this.stage.clientWidth - 220, 14 + before[before.length - 1].length * 7.8 - el.scrollLeft));
+      this.pop.style.top = `${Math.min(top, Math.max(24, this.stage.clientHeight - 185))}px`;
+      this.pop.style.left = `${left}px`;
+      this._renderAc();
+      this.pop.classList.remove('hidden');
     }
 
-    _positionAcPopup(pos) {
-      const before = this.textarea.value.slice(0, pos);
-      const lines = before.split('\n');
-      const row = lines.length - 1;
-      const col = lines[lines.length - 1].length;
-      const lineHeight = 20.15;
-      const charWidth = 7.8;
-
-      const top = Math.max(26, 12 + (row + 1) * lineHeight - this.textarea.scrollTop);
-      const left = Math.max(12, Math.min(this.stage.clientWidth - 230, 14 + col * charWidth - this.textarea.scrollLeft));
-
-      this.acPopup.style.top = `${Math.min(top, Math.max(26, this.stage.clientHeight - 190))}px`;
-      this.acPopup.style.left = `${left}px`;
-      this.acPopup.classList.remove('hidden');
+    _renderAc() {
+      this.pop.innerHTML = this.ac.items
+        .map((it, i) => `<div class="ac-row${i === this.ac.sel ? ' active' : ''}" data-i="${i}"><span>${esc(it.l)}</span><small>${it.k}</small></div>`)
+        .join('');
     }
 
-    _renderAcPopup() {
-      this.acPopup.innerHTML = '';
-      this.acItems.forEach((item, idx) => {
-        const row = document.createElement('div');
-        row.className = 'sqled-ac-item' + (idx === this.acSelected ? ' active' : '');
-        row.innerHTML = `<span>${escapeHtml(item.label)}</span><span class="sqled-ac-kind">${item.kind}</span>`;
-        row.addEventListener('mousedown', e => {
-          e.preventDefault();
-          this._acceptAutocomplete(item);
-        });
-        this.acPopup.appendChild(row);
-      });
+    _acceptAc(it) {
+      if (!it) return;
+      const el = this.ta, end = el.selectionStart;
+      el.value = el.value.slice(0, this.ac.start) + it.l + el.value.slice(end);
+      el.selectionStart = el.selectionEnd = this.ac.start + it.l.length;
+      this._closeAc(); this._snap(true); this._render(); this.onChange(el.value); el.focus();
     }
 
-    _acceptAutocomplete(item) {
-      if (!item) return;
-      const el = this.textarea;
-      const end = el.selectionStart;
-      el.value = el.value.slice(0, this.acPrefixStart) + item.label + el.value.slice(end);
-      const nextPos = this.acPrefixStart + item.label.length;
-      el.selectionStart = el.selectionEnd = nextPos;
-      this._closeAutocomplete();
-      this._pushHistory(true);
-      this._render();
-      this.onChange(el.value);
-      el.focus();
-    }
-
-    _closeAutocomplete() {
-      this.acOpen = false;
-      this.acPopup.classList.add('hidden');
-    }
+    _closeAc() { this.ac.open = false; this.pop.classList.add('hidden'); }
   }
 
   window.highlightSql = highlightSql;

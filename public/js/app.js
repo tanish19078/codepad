@@ -1,1056 +1,570 @@
 /**
- * TestSQL — Main Application Controller
- * Renders the Topic-Wise DBMS Dashboard & 3-Column Testpad Workbench,
- * executes live MySQL 8.0 queries via /api/sql/run & /api/sql/submit,
- * grades MCQs with instant Why & How explanations, and persists everything in localStorage.
+ * TestSQL App Controller — Fast, Delegated, Cache-First MySQL 8.0 Workbench
  */
 (function () {
-  const Storage = window.TestSQLStorage;
+  const S = window.TestSQLStorage;
   const $ = id => document.getElementById(id);
+  const SRC_LABEL = { ETE: 'ETE Set 1', DBSTA: 'DBSTA Lab', ST2: 'ST2' };
 
   const app = {
     bank: null,
     topics: [],
+    topicMap: new Map(),
     questions: [],
-    filteredQuestions: [],
-    workbenchQueue: [],
-    currentQuestion: null,
-    view: 'dashboard', // 'dashboard' | 'workbench'
-    filters: {
-      topic: 'all',
-      type: 'all',
-      source: 'all',
-      status: 'all',
-      search: '',
-    },
-    collapsedTopics: Storage.getCollapsedTopics(),
+    qMap: new Map(),
+    filtered: [],
+    queue: [],
+    cur: null,
+    view: 'dashboard',
+    filters: { topic: 'all', type: 'all', source: 'all', status: 'all', search: '' },
+    collapsed: S.getCollapsedTopics(),
     editor: null,
     running: false,
-    timerSec: Storage.getTimerSeconds(),
+    runCache: new Map(),
+    timerSec: S.getTimerSeconds(),
     timerPaused: false,
-    timerHandle: null,
-    toastHandle: null,
+    toastId: 0,
     headCollapsed: false,
-    consoleTab: 'results',
   };
 
-  /* -------------------- Utilities -------------------- */
-
-  function esc(str) {
-    return String(str || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
-
-  function formatTime(totalSec) {
-    const s = Math.max(0, Math.floor(totalSec));
-    const h = String(Math.floor(s / 3600)).padStart(2, '0');
-    const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
-    const sec = String(s % 60).padStart(2, '0');
-    return `${h}:${m}:${sec}`;
-  }
-
-  function showToast(msg) {
+  const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const fmtTime = sec => {
+    const s = Math.max(0, sec | 0);
+    return [s / 3600, (s % 3600) / 60, s % 60].map(v => String(v | 0).padStart(2, '0')).join(':');
+  };
+  const toast = msg => {
     const el = $('toastEl');
     el.textContent = msg;
     el.classList.remove('hidden');
-    clearTimeout(app.toastHandle);
-    app.toastHandle = setTimeout(() => el.classList.add('hidden'), 2400);
-  }
+    clearTimeout(app.toastId);
+    app.toastId = setTimeout(() => el.classList.add('hidden'), 2200);
+  };
 
-  /**
-   * Safe Markdown renderer supporting fenced code, Markdown tables, headings,
-   * lists, images (diagrams), bold/italic, and inline code.
-   */
-  function renderMarkdown(md) {
-    const src = String(md || '').replace(/\r/g, '');
-    const codeBlocks = [];
-    const withPlaceholders = src.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
-      const idx = codeBlocks.length;
+  /* -------------------- Cached Markdown & TSV Renderers -------------------- */
+
+  function renderMd(md) {
+    const blocks = [];
+    const src = String(md || '').replace(/\r/g, '').replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
       const body = /sql/i.test(lang) && window.highlightSql ? window.highlightSql(code.trimEnd()) : esc(code.trimEnd());
-      codeBlocks.push(`<pre><code>${body}</code></pre>`);
-      return `\n@@CODEBLOCK_${idx}@@\n`;
+      blocks.push(`<pre><code>${body}</code></pre>`);
+      return `\n@@CB_${blocks.length - 1}@@\n`;
     });
 
-    const formatInline = text => {
-      let s = esc(text);
-      // Images: ![alt](url)
-      s = s.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, url) => {
-        const safeUrl = url.replace(/"/g, '');
-        return `<img src="${safeUrl}" alt="${alt || 'DBMS diagram'}" loading="lazy" />`;
-      });
-      // Inline code
-      s = s.replace(/`([^`]+)`/g, (_, code) => `<code>${code}</code>`);
-      // Bold
-      s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-      // Italic
-      s = s.replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, '$1<em>$2</em>');
-      return s;
-    };
+    const inl = t => esc(t)
+      .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, a, u) => `<img src="${u.replace(/"/g, '')}" alt="${a || 'Diagram'}" loading="lazy" decoding="async" />`)
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, '$1<em>$2</em>');
 
-    const lines = withPlaceholders.split('\n');
-    let html = '';
-    let i = 0;
+    const lines = src.split('\n');
+    let out = '', i = 0;
+    const isTblSep = s => /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(s);
 
     while (i < lines.length) {
-      const line = lines[i];
-      const trimmed = line.trim();
+      const tr = lines[i].trim();
+      if (!tr) { i++; continue; }
+      const cb = tr.match(/^@@CB_(\d+)@@$/);
+      if (cb) { out += blocks[+cb[1]]; i++; continue; }
+      const hm = tr.match(/^(#{1,4})\s+(.+)$/);
+      if (hm) { const l = Math.min(4, Math.max(3, hm[1].length)); out += `<h${l}>${inl(hm[2])}</h${l}>`; i++; continue; }
 
-      if (!trimmed) {
-        i++;
-        continue;
-      }
-
-      // Code block placeholder
-      const cbMatch = trimmed.match(/^@@CODEBLOCK_(\d+)@@$/);
-      if (cbMatch) {
-        html += codeBlocks[Number(cbMatch[1])];
-        i++;
-        continue;
-      }
-
-      // Heading
-      const hMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
-      if (hMatch) {
-        const lvl = Math.min(4, Math.max(3, hMatch[1].length));
-        html += `<h${lvl}>${formatInline(hMatch[2])}</h${lvl}>`;
-        i++;
-        continue;
-      }
-
-      // Markdown table
-      if (
-        trimmed.includes('|') &&
-        i + 1 < lines.length &&
-        /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1].trim())
-      ) {
-        const splitRow = r =>
-          r
-            .trim()
-            .replace(/^\|/, '')
-            .replace(/\|$/, '')
-            .split('|')
-            .map(c => c.trim());
-
-        const headers = splitRow(line);
+      if (tr.includes('|') && i + 1 < lines.length && isTblSep(lines[i + 1].trim())) {
+        const split = r => r.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+        const hdr = split(lines[i]);
         i += 2;
-        const rows = [];
-        while (i < lines.length && lines[i].trim().includes('|') && !lines[i].trim().startsWith('@@CODEBLOCK')) {
-          rows.push(splitRow(lines[i]));
-          i++;
+        out += `<table><thead><tr>${hdr.map(h => `<th>${inl(h)}</th>`).join('')}</tr></thead><tbody>`;
+        while (i < lines.length && lines[i].includes('|') && !lines[i].trim().startsWith('@@CB_')) {
+          const r = split(lines[i++]);
+          out += `<tr>${hdr.map((_, c) => `<td>${inl(r[c] || '')}</td>`).join('')}</tr>`;
         }
-        html += '<table><thead><tr>';
-        for (const h of headers) html += `<th>${formatInline(h)}</th>`;
-        html += '</tr></thead><tbody>';
-        for (const r of rows) {
-          html += '<tr>';
-          for (let c = 0; c < headers.length; c++) {
-            html += `<td>${formatInline(r[c] || '')}</td>`;
-          }
-          html += '</tr>';
-        }
-        html += '</tbody></table>';
+        out += '</tbody></table>';
         continue;
       }
 
-      // Unordered list
-      if (/^[-*+]\s+/.test(trimmed)) {
-        html += '<ul>';
-        while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
-          html += `<li>${formatInline(lines[i].trim().replace(/^[-*+]\s+/, ''))}</li>`;
-          i++;
-        }
-        html += '</ul>';
+      if (/^[-*+]\s+/.test(tr)) {
+        out += '<ul>';
+        while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) out += `<li>${inl(lines[i++].trim().replace(/^[-*+]\s+/, ''))}</li>`;
+        out += '</ul>';
+        continue;
+      }
+      if (/^\d+[.)]\s+/.test(tr)) {
+        out += '<ol>';
+        while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) out += `<li>${inl(lines[i++].trim().replace(/^\d+[.)]\s+/, ''))}</li>`;
+        out += '</ol>';
         continue;
       }
 
-      // Ordered list
-      if (/^\d+[.)]\s+/.test(trimmed)) {
-        html += '<ol>';
-        while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) {
-          html += `<li>${formatInline(lines[i].trim().replace(/^\d+[.)]\s+/, ''))}</li>`;
-          i++;
-        }
-        html += '</ol>';
-        continue;
+      const p = [tr]; i++;
+      while (i < lines.length && lines[i].trim() && !/^(#{1,4}\s+|[-*+]\s+|\d+[.)]\s+|@@CB_)/.test(lines[i].trim())
+        && !(lines[i].includes('|') && i + 1 < lines.length && isTblSep(lines[i + 1].trim()))) {
+        p.push(lines[i++].trim());
       }
-
-      // Paragraph (accumulate contiguous plain lines)
-      const para = [trimmed];
-      i++;
-      while (
-        i < lines.length &&
-        lines[i].trim() &&
-        !/^(#{1,4}\s+|[-*+]\s+|\d+[.)]\s+|@@CODEBLOCK_)/.test(lines[i].trim()) &&
-        !(
-          lines[i].includes('|') &&
-          i + 1 < lines.length &&
-          /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1].trim())
-        )
-      ) {
-        para.push(lines[i].trim());
-        i++;
-      }
-      html += `<p>${formatInline(para.join(' '))}</p>`;
+      out += `<p>${inl(p.join(' '))}</p>`;
     }
-
-    return html;
+    return out;
   }
 
-  /**
-   * Render tab-separated MySQL CLI output into clean HTML table(s) with optional line diff.
-   */
-  function renderTsvOutput(outputText, compareText) {
-    const clean = String(outputText || '').replace(/\r/g, '').trim();
-    if (!clean) {
-      return '<div class="tp-console-placeholder">(empty output)</div>';
-    }
-
+  function renderTsv(text, cmp) {
+    const clean = String(text || '').replace(/\r/g, '').trim();
+    if (!clean) return '<div class="empty-msg">(empty output)</div>';
     const lines = clean.split('\n');
-    const cmpLines = compareText !== undefined
-      ? String(compareText || '').replace(/\r/g, '').trim().split('\n')
-      : null;
-
-    // Detect if output looks tabular (contains tabs or single-column header + rows)
-    const hasTabs = lines.some(l => l.includes('\t'));
-    if (!hasTabs && lines.length === 1) {
-      const mismatch = cmpLines && cmpLines[0] !== lines[0];
-      return `<table class="tp-res-table"><tbody><tr class="${mismatch ? 'diff-bad' : ''}"><td>${esc(lines[0])}</td></tr></tbody></table>`;
-    }
-
-    // Group into result-set blocks whenever column count changes, or render one table
-    let html = '<table class="tp-res-table"><tbody>';
-    lines.forEach((line, idx) => {
-      const cells = line.split('\t');
-      const isHeader = idx === 0;
-      let rowCls = '';
-      if (cmpLines) {
-        rowCls = cmpLines[idx] === line ? 'diff-ok' : 'diff-bad';
-      }
-      const tag = isHeader ? 'th' : 'td';
-      html += `<tr class="${rowCls}">${cells.map(c => `<${tag}>${esc(c)}</${tag}>`).join('')}</tr>`;
-    });
-    html += '</tbody></table>';
-    return html;
-  }
-
-  /* -------------------- Theme & Timer -------------------- */
-
-  function applyTheme(theme) {
-    document.documentElement.setAttribute('data-theme', theme);
-    $('themeToggleBtn').textContent = theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme';
-  }
-
-  function startTimer() {
-    $('sessionTimer').textContent = formatTime(app.timerSec);
-    if (app.timerHandle) clearInterval(app.timerHandle);
-    app.timerHandle = setInterval(() => {
-      if (app.timerPaused || document.hidden) return;
-      app.timerSec++;
-      $('sessionTimer').textContent = formatTime(app.timerSec);
-      if (app.timerSec % 10 === 0) {
-        Storage.setTimerSeconds(app.timerSec);
-      }
-    }, 1000);
+    const cmpLines = cmp !== undefined ? String(cmp || '').replace(/\r/g, '').trim().split('\n') : null;
+    return `<table class="res-tbl"><tbody>${lines.map((ln, idx) => {
+      const cls = cmpLines ? (cmpLines[idx] === ln ? 'ok' : 'bad') : '';
+      const tag = idx === 0 && lines.length > 1 ? 'th' : 'td';
+      return `<tr class="${cls}">${ln.split('\t').map(c => `<${tag}>${esc(c)}</${tag}>`).join('')}</tr>`;
+    }).join('')}</tbody></table>`;
   }
 
   /* -------------------- Progress & Stats -------------------- */
 
-  function updateGlobalProgress() {
-    const counts = Storage.getCounts(app.questions);
+  function updateStats() {
+    const c = S.getCounts(app.questions);
     const total = app.questions.length;
     const codingTotal = app.bank?.meta?.codingCount || 0;
     const mcqTotal = app.bank?.meta?.mcqCount || 0;
-    const pct = total ? Math.round((counts.solved / total) * 100) : 0;
+    const pct = total ? Math.round((c.solved / total) * 100) : 0;
 
-    $('headerSolvedCount').textContent = counts.solved;
+    $('headerSolvedCount').textContent = c.solved;
     $('headerTotalCount').textContent = total;
-    $('headerAttemptedCount').textContent = counts.attempted;
-
     $('statTotal').textContent = total;
-    $('statBreakdown').textContent = `${codingTotal} Coding · ${mcqTotal} MCQ`;
-    $('statSolved').textContent = `${counts.solved} / ${total}`;
+    $('statBreakdown').textContent = `${codingTotal} Coding · ${mcqTotal} MCQs`;
+    $('statSolved').textContent = `${c.solved} / ${total}`;
     $('statSolvedBar').style.width = `${pct}%`;
-    $('statCodingSolved').textContent = counts.codingSolved;
-    $('statCodingTotal').textContent = `of ${codingTotal} MySQL coding`;
-    $('statMcqSolved').textContent = counts.mcqSolved;
+    $('statCodingSolved').textContent = c.codingSolved;
+    $('statCodingTotal').textContent = `of ${codingTotal} live MySQL`;
+    $('statMcqSolved').textContent = c.mcqSolved;
     $('statMcqTotal').textContent = `of ${mcqTotal} theory MCQs`;
+
+    // Human contextual greeting & CTA
+    const lastQ = app.qMap.get(S.getLastQuestionId());
+    if (c.solved > 0 || lastQ) {
+      $('heroSubtext').textContent = c.solved
+        ? `You've solved ${c.solved} of ${total} (${pct}%). Pick up right where you left off or jump into any topic.`
+        : `Welcome back — continue practicing with real MySQL 8.0 and instant browser saves.`;
+      $('continuePracticeBtn').textContent = lastQ ? `Continue · ${lastQ.title.split(':')[0]}` : 'Continue Practice';
+    } else {
+      $('heroSubtext').textContent = 'Pick a topic below and write real MySQL 8.0 — every draft and verdict saves right in your browser.';
+      $('continuePracticeBtn').textContent = 'Start Practicing';
+    }
   }
 
-  /* -------------------- Filtering & Dashboard -------------------- */
+  /* -------------------- Fast Delegated Dashboard -------------------- */
 
-  function computeFiltered() {
-    const f = app.filters;
-    const qLower = f.search.trim().toLowerCase();
-
-    app.filteredQuestions = app.questions.filter(q => {
-      if (f.topic !== 'all' && q.topicId !== f.topic) return false;
-      if (f.type !== 'all' && q.type !== f.type) return false;
-      if (f.source !== 'all' && q.source !== f.source) return false;
-
-      const st = Storage.getStatus(q.id);
-      if (f.status === 'solved' && st !== 'solved') return false;
-      if (f.status === 'pending' && st === 'solved') return false;
-
-      if (qLower) {
-        const hay = `${q.title} ${q.shortTitle} ${q.subTopic} ${q.topicTitle} ${q.statementMarkdown}`.toLowerCase();
-        if (!hay.includes(qLower)) return false;
-      }
+  function applyFilters() {
+    const { topic, type, source, status, search } = app.filters;
+    const q = search.trim().toLowerCase();
+    app.filtered = app.questions.filter(item => {
+      if (topic !== 'all' && item.topicId !== topic) return false;
+      if (type !== 'all' && item.type !== type) return false;
+      if (source !== 'all' && item.source !== source) return false;
+      const st = S.getStatus(item.id);
+      if (status === 'solved' && st !== 'solved') return false;
+      if (status === 'pending' && st === 'solved') return false;
+      if (q && !item._hay.includes(q)) return false;
       return true;
     });
   }
 
+  function renderTopicTable(list) {
+    return `<table class="tp-table"><thead><tr>
+      <th style="width:48px">#</th><th>Question</th><th style="width:94px">Set</th>
+      <th style="width:76px">Type</th><th style="width:92px">Status</th><th style="width:118px;text-align:right">Action</th>
+    </tr></thead><tbody>${list.map(q => {
+      const st = S.getStatus(q.id);
+      const stLbl = st === 'solved' ? 'Solved' : st === 'attempted' ? 'In Progress' : 'Pending';
+      return `<tr>
+        <td>${q.sr}</td>
+        <td><span class="row-title" data-open="${esc(q.id)}">${esc(q.title)}</span>${q.subTopic ? `<span class="row-sub">${esc(q.subTopic)}</span>` : ''}</td>
+        <td><span class="ptag src">${esc(SRC_LABEL[q.source] || q.source)}</span></td>
+        <td><span class="ptag ${q.type === 'Coding' ? 'coding' : 'mcq'}">${q.type}</span></td>
+        <td><span class="ptag ${st}">${stLbl}</span></td>
+        <td style="text-align:right"><button type="button" class="solve-btn" data-open="${esc(q.id)}">${st === 'solved' ? 'Review' : 'Solve'}</button></td>
+      </tr>`;
+    }).join('')}</tbody></table>`;
+  }
+
   function renderDashboard() {
-    computeFiltered();
-    updateGlobalProgress();
+    applyFilters();
+    updateStats();
 
-    const container = $('topicsContainer');
-    const summaryEl = $('filterResultSummary');
-
-    const shown = app.filteredQuestions.length;
-    const total = app.questions.length;
-    summaryEl.textContent =
-      shown === total
-        ? `Showing all ${total} DBMS questions grouped across ${app.topics.length} syllabus topics.`
-        : `Showing ${shown} of ${total} matching questions.`;
+    const wrap = $('topicsContainer');
+    const shown = app.filtered.length;
+    $('filterResultSummary').textContent = shown === app.questions.length
+      ? `${shown} questions across ${app.topics.length} DBMS topics`
+      : `Showing ${shown} of ${app.questions.length} matching questions`;
 
     if (!shown) {
-      container.innerHTML =
-        '<div class="loading-box">No questions match the selected filters. Try clearing your search or switching filters.</div>';
+      wrap.innerHTML = '<div class="empty-msg">No matching questions — try clearing your search or switching filters.</div>';
       return;
     }
 
     const byTopic = new Map();
-    for (const q of app.filteredQuestions) {
-      if (!byTopic.has(q.topicId)) byTopic.set(q.topicId, []);
-      byTopic.get(q.topicId).push(q);
+    for (const q of app.filtered) {
+      let arr = byTopic.get(q.topicId);
+      if (!arr) { arr = []; byTopic.set(q.topicId, arr); }
+      arr.push(q);
     }
+    app._byTopic = byTopic;
 
-    container.innerHTML = '';
-
-    for (const topic of app.topics) {
-      const list = byTopic.get(topic.id);
-      if (!list || !list.length) continue;
-
-      const solvedInList = list.filter(q => Storage.getStatus(q.id) === 'solved').length;
-      const codingInList = list.filter(q => q.type === 'Coding').length;
-      const mcqInList = list.filter(q => q.type === 'MCQ').length;
-      const pct = Math.round((solvedInList / list.length) * 100);
-      const isCollapsed = app.collapsedTopics.has(topic.id) && !app.filters.search.trim();
-
-      const section = document.createElement('article');
-      section.className = 'topic-section' + (isCollapsed ? ' collapsed' : '');
-      section.dataset.topicId = topic.id;
-
-      const header = document.createElement('div');
-      header.className = 'topic-header';
-      header.innerHTML = `
-        <div class="topic-header-left">
-          <span class="topic-chevron">&#9662;</span>
-          <span class="topic-num-pill">${String(topic.order).padStart(2, '0')}</span>
-          <div class="topic-title-wrap">
-            <h3>${esc(topic.title)}</h3>
-            <p>${esc(topic.description)}</p>
+    const searching = Boolean(app.filters.search.trim());
+    wrap.innerHTML = app.topics.map(t => {
+      const list = byTopic.get(t.id);
+      if (!list) return '';
+      const solved = list.reduce((n, q) => n + (S.getStatus(q.id) === 'solved' ? 1 : 0), 0);
+      const coding = list.reduce((n, q) => n + (q.type === 'Coding' ? 1 : 0), 0);
+      const mcq = list.length - coding;
+      const pct = Math.round((solved / list.length) * 100);
+      const collapsed = app.collapsed.has(t.id) && !searching;
+      return `<article class="topic-card${collapsed ? ' collapsed' : ''}" data-topic="${t.id}">
+        <div class="topic-head" data-toggle="${t.id}">
+          <div class="topic-l">
+            <span class="topic-chev">&#9662;</span>
+            <span class="topic-num">${String(t.order).padStart(2, '0')}</span>
+            <div class="topic-meta"><h3>${esc(t.title)}</h3><p>${esc(t.description)}</p></div>
+          </div>
+          <div class="topic-r">
+            <div class="topic-tags">${coding ? `<span class="cnt-tag">${coding} SQL</span>` : ''}${mcq ? `<span class="cnt-tag">${mcq} MCQ</span>` : ''}</div>
+            <div class="topic-prog"><b><i style="width:${pct}%"></i></b><span>${solved}/${list.length}</span></div>
+            <button type="button" class="mini-btn accent" data-practice="${t.id}">Practice</button>
           </div>
         </div>
-        <div class="topic-header-right">
-          <div class="topic-counts">
-            ${codingInList ? `<span class="count-pill">${codingInList} Coding</span>` : ''}
-            ${mcqInList ? `<span class="count-pill">${mcqInList} MCQ</span>` : ''}
-          </div>
-          <div class="topic-prog-wrap">
-            <div class="topic-prog-bar"><div class="topic-prog-fill" style="width:${pct}%"></div></div>
-            <span class="topic-prog-text">${solvedInList}/${list.length}</span>
-          </div>
-          <button type="button" class="tp-btn-mini accent topic-practice-btn">Practice</button>
-        </div>
-      `;
-
-      header.addEventListener('click', e => {
-        if (e.target.closest('.topic-practice-btn')) {
-          e.stopPropagation();
-          const firstPending = list.find(q => Storage.getStatus(q.id) !== 'solved') || list[0];
-          openQuestion(firstPending.id, list, topic.shortTitle);
-          return;
-        }
-        if (app.collapsedTopics.has(topic.id)) {
-          app.collapsedTopics.delete(topic.id);
-          section.classList.remove('collapsed');
-        } else {
-          app.collapsedTopics.add(topic.id);
-          section.classList.add('collapsed');
-        }
-        Storage.setCollapsedTopics(app.collapsedTopics);
-      });
-
-      const body = document.createElement('div');
-      body.className = 'topic-body';
-
-      const table = document.createElement('table');
-      table.className = 'tp-table';
-      table.innerHTML = `
-        <thead>
-          <tr>
-            <th style="width:54px">Sr.</th>
-            <th>Question</th>
-            <th style="width:100px">Source</th>
-            <th style="width:84px">Type</th>
-            <th style="width:100px">Status</th>
-            <th style="width:132px; text-align:right">Action</th>
-          </tr>
-        </thead>
-      `;
-
-      const tbody = document.createElement('tbody');
-      for (const q of list) {
-        const st = Storage.getStatus(q.id);
-        const stLabel = st === 'solved' ? 'Solved' : st === 'attempted' ? 'Attempted' : 'Pending';
-        const tr = document.createElement('tr');
-        tr.innerHTML = `
-          <td>${q.sr}</td>
-          <td>
-            <span class="q-row-title">${esc(q.title)}</span>
-            ${q.subTopic ? `<span class="q-row-sub">${esc(q.subTopic)}</span>` : ''}
-          </td>
-          <td><span class="pill-source">${esc(q.sourceLabel || q.source)}</span></td>
-          <td><span class="pill-type ${q.type === 'Coding' ? 'coding' : 'mcq'}">${esc(q.type)}</span></td>
-          <td><span class="pill-status ${st}">${stLabel}</span></td>
-          <td style="text-align:right">
-            <button type="button" class="tp-solve-btn">${st === 'solved' ? 'Review' : 'Solve Question'}</button>
-          </td>
-        `;
-
-        const launch = () => openQuestion(q.id, app.filteredQuestions, getQueueSectionLabel());
-        tr.querySelector('.q-row-title').addEventListener('click', launch);
-        tr.querySelector('.tp-solve-btn').addEventListener('click', launch);
-        tbody.appendChild(tr);
-      }
-
-      table.appendChild(tbody);
-      body.appendChild(table);
-      section.appendChild(header);
-      section.appendChild(body);
-      container.appendChild(section);
-    }
+        <div class="topic-body" data-rendered="${collapsed ? '0' : '1'}">${collapsed ? '' : renderTopicTable(list)}</div>
+      </article>`;
+    }).join('');
   }
 
-  function getQueueSectionLabel() {
-    if (app.filters.topic !== 'all') {
-      const t = app.topics.find(x => x.id === app.filters.topic);
-      return t ? `T-${String(t.order).padStart(2, '0')}` : 'Sec-A';
-    }
-    return 'Sec-A';
-  }
+  /* -------------------- Workbench & Navigation -------------------- */
 
-  /* -------------------- View Switching -------------------- */
+  const sectionLabel = () => {
+    const t = app.topicMap.get(app.filters.topic);
+    return t ? `T-${String(t.order).padStart(2, '0')}` : 'Sec-A';
+  };
 
-  function setView(viewName) {
-    app.view = viewName;
-    if (viewName === 'dashboard') {
-      $('dashboardView').classList.remove('hidden');
-      $('workbenchView').classList.add('hidden');
-      $('navDashboardBtn').classList.add('active');
-      $('navWorkbenchBtn').classList.remove('active');
+  function setView(name) {
+    app.view = name;
+    const isDash = name === 'dashboard';
+    $('dashboardView').classList.toggle('hidden', !isDash);
+    $('workbenchView').classList.toggle('hidden', isDash);
+    $('navDashboardBtn').classList.toggle('active', isDash);
+    $('navWorkbenchBtn').classList.toggle('active', !isDash);
+    if (isDash) {
       renderDashboard();
-      if (window.location.hash !== '#dashboard') {
-        history.replaceState(null, '', '#dashboard');
-      }
-    } else {
-      $('dashboardView').classList.add('hidden');
-      $('workbenchView').classList.remove('hidden');
-      $('navDashboardBtn').classList.remove('active');
-      $('navWorkbenchBtn').classList.add('active');
-      if (!app.currentQuestion && app.questions.length) {
-        const lastId = Storage.getLastQuestionId();
-        const fallback = app.questions.find(q => q.id === lastId) || app.questions[0];
-        openQuestion(fallback.id, app.filteredQuestions.length ? app.filteredQuestions : app.questions, getQueueSectionLabel());
-      }
+      if (location.hash !== '#dashboard') history.replaceState(null, '', '#dashboard');
+    } else if (!app.cur && app.questions.length) {
+      const target = app.qMap.get(S.getLastQuestionId()) || app.questions[0];
+      openQuestion(target.id, app.filtered.length ? app.filtered : app.questions, sectionLabel());
     }
   }
-
-  /* -------------------- Workbench Rendering -------------------- */
 
   function renderSidebar() {
-    const listEl = $('sidebarList');
-    listEl.innerHTML = '';
-
-    app.workbenchQueue.forEach((q, idx) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      const st = Storage.getStatus(q.id);
-      btn.className = 'tp-side-item';
-      if (st === 'solved') btn.classList.add('solved');
-      else if (st === 'attempted') btn.classList.add('attempted');
-      if (app.currentQuestion && app.currentQuestion.id === q.id) btn.classList.add('active');
-      btn.textContent = String(idx + 1);
-      btn.title = `${q.title} (${q.type})`;
-      btn.addEventListener('click', () => openQuestion(q.id, app.workbenchQueue));
-      listEl.appendChild(btn);
-    });
-
-    const activeBtn = listEl.querySelector('.tp-side-item.active');
-    if (activeBtn) {
-      activeBtn.scrollIntoView({ block: 'nearest' });
-    }
+    const curId = app.cur?.id;
+    $('sidebarList').innerHTML = app.queue.map((q, i) => {
+      const st = S.getStatus(q.id);
+      const cls = ['side-btn', st === 'solved' ? 'solved' : st === 'attempted' ? 'attempted' : '', q.id === curId ? 'active' : ''].filter(Boolean).join(' ');
+      return `<button type="button" class="${cls}" data-qid="${esc(q.id)}" title="${esc(q.title)}">${i + 1}</button>`;
+    }).join('');
+    $('sidebarList').querySelector('.active')?.scrollIntoView({ block: 'nearest' });
   }
 
-  function openQuestion(questionId, queue, sectionLabel) {
-    const q = app.questions.find(x => x.id === questionId);
+  function openQuestion(id, queue, secLbl) {
+    const q = app.qMap.get(id);
     if (!q) return;
+    S.flush();
 
-    if (Array.isArray(queue) && queue.length) {
-      app.workbenchQueue = queue;
-    } else if (!app.workbenchQueue.some(x => x.id === q.id)) {
-      app.workbenchQueue = app.questions;
-    }
+    if (queue?.length) app.queue = queue;
+    else if (!app.queue.some(x => x.id === id)) app.queue = app.questions;
+    if (secLbl) $('sidebarSectionLabel').textContent = secLbl;
 
-    if (sectionLabel) {
-      $('sidebarSectionLabel').textContent = sectionLabel;
-    }
-
-    app.currentQuestion = q;
-    Storage.setLastQuestionId(q.id);
-    if (app.view !== 'workbench') {
-      setView('workbench');
-    }
+    app.cur = q;
+    S.setLastQuestionId(q.id);
+    if (app.view !== 'workbench') setView('workbench');
     history.replaceState(null, '', `#q=${encodeURIComponent(q.id)}`);
 
-    // Badges & Header
+    const topic = app.topicMap.get(q.topicId);
     $('qTypeBadge').textContent = q.type === 'Coding' ? 'CODING' : 'MCQ';
-    $('qSourceBadge').textContent = q.sourceLabel || q.source;
-    $('qTopicBadge').textContent = q.topicTitle || q.topicId;
+    $('qSourceBadge').textContent = SRC_LABEL[q.source] || q.source;
+    $('qTopicBadge').textContent = topic ? topic.shortTitle : q.topicId;
     $('qTitle').textContent = q.title;
-    $('qSubTopic').textContent = q.subTopic ? `Topic Focus: ${q.subTopic}` : '';
+    $('qSubTopic').textContent = q.subTopic ? `Focus: ${q.subTopic}` : '';
+    $('qStatusBadge').classList.toggle('hidden', S.getStatus(q.id) !== 'solved');
 
-    const st = Storage.getStatus(q.id);
-    const statusBadge = $('qStatusBadge');
-    if (st === 'solved') {
-      statusBadge.textContent = 'Solved';
-      statusBadge.classList.remove('hidden');
-    } else {
-      statusBadge.classList.add('hidden');
-    }
-
-    // Statement Markdown
-    $('qStatement').innerHTML = renderMarkdown(q.statementMarkdown);
+    if (!q._html) q._html = renderMd(q.statementMarkdown);
+    $('qStatement').innerHTML = q._html;
     $('questionScroll').scrollTop = 0;
 
-    // Bind image lightbox click handlers
-    $('qStatement').querySelectorAll('img').forEach(img => {
-      img.addEventListener('click', () => {
-        $('lightboxImg').src = img.src;
-        $('imageLightbox').classList.remove('hidden');
-      });
-    });
-
-    // Hint & Solution panels (only for Coding)
-    const hintBox = $('hintDetails');
-    const solBox = $('solutionDetails');
-    hintBox.open = false;
-    solBox.open = false;
+    $('hintDetails').open = false;
+    $('solutionDetails').open = false;
 
     if (q.type === 'Coding') {
-      if (q.hint) {
-        $('qHintBody').innerHTML = renderMarkdown(q.hint);
-        hintBox.classList.remove('hidden');
-      } else {
-        hintBox.classList.add('hidden');
-      }
-      if (q.solution) {
-        $('qSolutionCode').innerHTML = window.highlightSql ? window.highlightSql(q.solution) : esc(q.solution);
-        solBox.classList.remove('hidden');
-      } else {
-        solBox.classList.add('hidden');
-      }
-
-      renderCodingPane(q);
+      $('hintDetails').classList.toggle('hidden', !q.hint);
+      if (q.hint) $('qHintBody').innerHTML = renderMd(q.hint);
+      $('solutionDetails').classList.toggle('hidden', !q.solution);
+      if (q.solution) $('qSolutionCode').innerHTML = window.highlightSql(q.solution);
+      renderCoding(q);
     } else {
-      hintBox.classList.add('hidden');
-      solBox.classList.add('hidden');
-      renderMcqPane(q);
+      $('hintDetails').classList.add('hidden');
+      $('solutionDetails').classList.add('hidden');
+      renderMcq(q);
     }
 
-    // Prev / Next state
-    const idx = app.workbenchQueue.findIndex(x => x.id === q.id);
-    $('navCounterText').textContent = `${idx + 1} / ${app.workbenchQueue.length}`;
+    const idx = app.queue.findIndex(x => x.id === q.id);
+    $('navCounterText').textContent = `${idx + 1} / ${app.queue.length}`;
     $('prevQuestionBtn').disabled = idx <= 0;
-    $('nextQuestionBtn').disabled = idx < 0 || idx >= app.workbenchQueue.length - 1;
+    $('nextQuestionBtn').disabled = idx < 0 || idx >= app.queue.length - 1;
 
     renderSidebar();
-    updateGlobalProgress();
+    updateStats();
   }
 
-  /* -------------------- Coding Pane -------------------- */
+  function hasNext() {
+    if (!app.cur) return false;
+    const idx = app.queue.findIndex(x => x.id === app.cur.id);
+    return idx >= 0 && idx < app.queue.length - 1;
+  }
 
-  function renderCodingPane(q) {
+  function stepQuestion(delta) {
+    if (!app.cur) return;
+    const idx = app.queue.findIndex(x => x.id === app.cur.id);
+    const target = app.queue[idx + delta];
+    if (target) openQuestion(target.id, app.queue);
+  }
+
+  /* -------------------- Coding Workbench -------------------- */
+
+  function renderCoding(q) {
     $('codingPane').classList.remove('hidden');
     $('mcqPane').classList.add('hidden');
+    const nCases = (q.cases || []).length;
+    $('evalModeChip').textContent = `${nCases} Case${nCases === 1 ? '' : 's'}`;
 
-    // Mode chip
-    const modeChip = $('evalModeChip');
-    if (q.norun || q.evalMode === 'dcl') {
-      modeChip.textContent = 'DCL Verifier';
-      modeChip.classList.add('dcl');
-    } else {
-      modeChip.textContent = `MySQL 8.0 · ${(q.cases || []).length} Case${(q.cases || []).length === 1 ? '' : 's'}`;
-      modeChip.classList.remove('dcl');
-    }
-
-    // Pre-loaded Schema Head
-    const headBox = $('editorHeadBox');
-    const headCode = (q.headCode || '').trim();
-    if (headCode) {
-      headBox.classList.remove('hidden');
-      $('editorHeadCode').innerHTML = window.highlightSql ? window.highlightSql(headCode) : esc(headCode);
+    const head = (q.headCode || '').trim();
+    const tableCount = app.editor.setSchema(head);
+    if (head) {
+      $('editorHeadBox').classList.remove('hidden');
+      $('editorHeadCode').innerHTML = window.highlightSql(head);
+      const lines = head.split('\n').length;
+      $('headSummaryLabel').textContent = `Pre-loaded Schema${tableCount ? ` · ${tableCount} table${tableCount > 1 ? 's' : ''}` : ''} · ${lines} lines`;
       setHeadCollapsed(false);
     } else {
-      headBox.classList.add('hidden');
+      $('editorHeadBox').classList.add('hidden');
     }
 
-    // Load saved draft into SQL editor
-    app.editor.setSchema(headCode);
-    app.editor.setValue(Storage.getDraft(q.id));
+    app.editor.setValue(S.getDraft(q.id));
 
-    // Populate Sample Expected panel inside console
-    renderExpectedPanel(q);
+    $('consoleExpectedPanel').innerHTML = (q.cases || []).map((c, i) => `
+      <div class="case-card">
+        <div class="case-top"><span>Case ${i + 1}: ${esc(c.label || 'Sample Case')}</span></div>
+        <div style="padding:9px">${c.check ? `<pre class="sol-pre" style="margin-bottom:8px">${window.highlightSql(c.check)}</pre>` : ''}${renderTsv(c.expected)}</div>
+      </div>`).join('') || '<div class="empty-msg">No expected output listed.</div>';
 
-    // Reset results view (or show last verdict summary if any)
-    const prevVerdict = Storage.getLastVerdict(q.id);
-    $('consoleRuntime').textContent = '';
-    const vChip = $('consoleVerdict');
-    if (prevVerdict) {
-      vChip.textContent = prevVerdict.verdict;
-      vChip.className = 'tp-verdict-chip ' + (prevVerdict.verdict === 'ACCEPTED' ? 'accepted' : 'wrong');
-      vChip.classList.remove('hidden');
+    const prev = S.getLastVerdict(q.id);
+    const v = $('consoleVerdict');
+    if (prev) {
+      v.textContent = prev.verdict;
+      v.className = 'verdict ' + (prev.verdict === 'ACCEPTED' ? 'ok' : 'bad');
     } else {
-      vChip.classList.add('hidden');
+      v.className = 'verdict hidden';
     }
-    $('consoleResultsPanel').innerHTML =
-      '<div class="tp-console-placeholder">Click <strong>run code</strong> to test Sample Case 1, or <strong>submit</strong> to grade all test cases against live MySQL 8.0.</div>';
+    $('consoleRuntime').textContent = '';
+    $('consoleResultsPanel').innerHTML = '<div class="empty-msg">Hit <b>run code</b> to test Sample Case 1, or <b>submit</b> to grade all cases on MySQL 8.0.</div>';
     $('customSqlOutput').innerHTML = '';
     $('customModeCheckbox').checked = false;
   }
 
-  function renderExpectedPanel(q) {
-    const el = $('consoleExpectedPanel');
-    if (q.norun || q.evalMode === 'dcl') {
-      const list = (q.dclChecks || []).map(c => `<li><code>${esc(c.expectText || c.label)}</code></li>`).join('');
-      el.innerHTML = `<div class="tp-console-placeholder"><strong>Required DCL Clauses:</strong><ul>${list}</ul></div>`;
-      return;
-    }
-
-    const cases = q.cases || [];
-    if (!cases.length) {
-      el.innerHTML = '<div class="tp-console-placeholder">No predefined sample output.</div>';
-      return;
-    }
-
-    el.innerHTML = cases
-      .map((c, idx) => {
-        return `
-          <div class="tp-case-card">
-            <div class="tp-case-head">
-              <span>Case ${idx + 1}: ${esc(c.label || 'Test Case')}</span>
-            </div>
-            <div style="padding:10px">
-              ${c.check ? `<div style="margin-bottom:8px"><small style="color:var(--text-muted)">Verification Query:</small><pre class="tp-sol-pre" style="margin-top:4px">${window.highlightSql ? window.highlightSql(c.check) : esc(c.check)}</pre></div>` : ''}
-              ${renderTsvOutput(c.expected)}
-            </div>
-          </div>
-        `;
-      })
-      .join('');
+  function setHeadCollapsed(c) {
+    app.headCollapsed = c;
+    $('editorHeadBox').classList.toggle('collapsed', c);
+    $('headFoldArrow').innerHTML = c ? '&#9656;' : '&#9662;';
+    $('toggleHeadBtn').textContent = c ? 'Show Schema' : 'Hide Schema';
   }
 
-  function setHeadCollapsed(collapsed) {
-    app.headCollapsed = collapsed;
-    $('editorHeadBox').classList.toggle('collapsed', collapsed);
-    $('headFoldBtn').innerHTML = collapsed ? '&#9656;' : '&#9662;';
-    $('toggleHeadBtn').textContent = collapsed ? 'Show Schema' : 'Hide Schema';
-  }
-
-  function openConsole(tabName) {
+  function showConsole(tab) {
     $('consoleDrawer').classList.remove('hidden');
     $('consoleToggleArrow').innerHTML = '&#9660;';
-    if (tabName) switchConsoleTab(tabName);
+    if (tab) {
+      document.querySelectorAll('.con-tab').forEach(b => b.classList.toggle('active', b.dataset.ctab === tab));
+      $('consoleResultsPanel').classList.toggle('hidden', tab !== 'results');
+      $('consoleExpectedPanel').classList.toggle('hidden', tab !== 'expected');
+      $('consoleCustomPanel').classList.toggle('hidden', tab !== 'custom');
+    }
   }
 
-  function closeConsole() {
-    $('consoleDrawer').classList.add('hidden');
-    $('consoleToggleArrow').innerHTML = '&#9650;';
-  }
-
-  function switchConsoleTab(tabName) {
-    app.consoleTab = tabName;
-    document.querySelectorAll('.tp-console-tab').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.ctab === tabName);
-    });
-    $('consoleResultsPanel').classList.toggle('hidden', tabName !== 'results');
-    $('consoleExpectedPanel').classList.toggle('hidden', tabName !== 'expected');
-    $('consoleCustomPanel').classList.toggle('hidden', tabName !== 'custom');
-  }
-
-  async function runOrSubmitCoding(isSubmit) {
-    const q = app.currentQuestion;
+  async function runCoding(isSubmit) {
+    const q = app.cur;
     if (!q || q.type !== 'Coding' || app.running) return;
-
-    // If custom query mode is checked on Run (not Submit), run custom query panel
     if (!isSubmit && $('customModeCheckbox').checked) {
-      openConsole('custom');
-      const customCode = $('customSqlInput').value.trim() || app.editor.getValue().trim();
-      if (!$('customSqlInput').value.trim() && customCode) {
-        $('customSqlInput').value = customCode;
-      }
-      await runCustomScratchpad();
-      return;
+      showConsole('custom');
+      if (!$('customSqlInput').value.trim()) $('customSqlInput').value = app.editor.getValue().trim();
+      return runScratchpad();
     }
 
     const code = app.editor.getValue();
     if (!code.trim()) {
-      openConsole('results');
-      $('consoleResultsPanel').innerHTML = '<div class="tp-error-box">Write your SQL statement in the editor first.</div>';
+      showConsole('results');
+      $('consoleResultsPanel').innerHTML = '<div class="banner err">Write your SQL statement in the editor first.</div>';
       return;
+    }
+
+    // Instant client-side cache hit (e.g. clicking Submit right after Run on single-case queries -> 0ms!)
+    const singleCase = (q.cases || []).length <= 1;
+    const cacheKey = `${q.id}::${singleCase ? 'all' : (isSubmit ? 'all' : '1')}::${code.trim()}`;
+    if (app.runCache.has(cacheKey)) {
+      showConsole('results');
+      return renderResult(q, { ...app.runCache.get(cacheKey), cached: true, timeMs: 0 }, isSubmit);
     }
 
     app.running = true;
-    $('runCodeBtn').disabled = true;
-    $('submitCodeBtn').disabled = true;
-    openConsole('results');
-
-    const vChip = $('consoleVerdict');
-    vChip.textContent = isSubmit ? 'GRADING…' : 'RUNNING…';
-    vChip.className = 'tp-verdict-chip running';
-    vChip.classList.remove('hidden');
-    $('consoleRuntime').textContent = 'Executing on MySQL 8.0…';
-    $('consoleResultsPanel').innerHTML =
-      '<div class="tp-console-placeholder">Running your SQL against MySQL 8.0…</div>';
+    $('runCodeBtn').disabled = $('submitCodeBtn').disabled = true;
+    showConsole('results');
+    const v = $('consoleVerdict');
+    v.textContent = isSubmit ? 'GRADING…' : 'RUNNING…';
+    v.className = 'verdict run';
+    $('consoleRuntime').textContent = 'Running on MySQL 8.0…';
+    $('consoleResultsPanel').innerHTML = '<div class="empty-msg">Executing against live MySQL 8.0…</div>';
 
     try {
-      const endpoint = isSubmit ? '/api/sql/submit' : '/api/sql/run';
-      const resp = await fetch(endpoint, {
+      const r = await fetch(isSubmit ? '/api/sql/submit' : '/api/sql/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          questionId: q.id,
-          code,
-          headCode: q.headCode || '',
-        }),
+        body: JSON.stringify({ questionId: q.id, code, headCode: q.headCode || '' }),
       });
-      const data = await resp.json();
-      if (!resp.ok) {
-        throw new Error(data.error || `Server error (${resp.status})`);
-      }
-
-      renderJudgeResult(q, data, isSubmit);
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+      app.runCache.set(cacheKey, data);
+      if (app.runCache.size > 80) app.runCache.delete(app.runCache.keys().next().value);
+      renderResult(q, data, isSubmit);
     } catch (err) {
-      vChip.textContent = 'ERROR';
-      vChip.className = 'tp-verdict-chip error';
+      v.textContent = 'ERROR';
+      v.className = 'verdict bad';
       $('consoleRuntime').textContent = '';
-      $('consoleResultsPanel').innerHTML = `<div class="tp-error-box">${esc(err.message)}</div>`;
+      $('consoleResultsPanel').innerHTML = `<div class="banner err">${esc(err.message)}</div>`;
     } finally {
       app.running = false;
-      $('runCodeBtn').disabled = false;
-      $('submitCodeBtn').disabled = false;
+      $('runCodeBtn').disabled = $('submitCodeBtn').disabled = false;
     }
   }
 
-  function renderJudgeResult(q, res, isSubmit) {
-    const vChip = $('consoleVerdict');
-    const verdict = res.verdict || 'ERROR';
-    const isOk = verdict === 'ACCEPTED';
+  function renderResult(q, res, isSubmit) {
+    const ok = res.verdict === 'ACCEPTED';
+    const v = $('consoleVerdict');
+    v.textContent = `${res.verdict.replace(/_/g, ' ')} (${res.passedCount || 0}/${res.totalCount || 0})`;
+    v.className = 'verdict ' + (ok ? 'ok' : 'bad');
+    $('consoleRuntime').textContent = res.cached
+      ? 'MySQL 8.0 · instant (cached)'
+      : `MySQL 8.0${res.timeMs ? ` · ${res.timeMs} ms` : ''}`;
 
-    vChip.textContent = isOk
-      ? `ACCEPTED (${res.passedCount}/${res.totalCount})`
-      : `${verdict.replace(/_/g, ' ')} (${res.passedCount || 0}/${res.totalCount || 0})`;
-    vChip.className = 'tp-verdict-chip ' + (isOk ? 'accepted' : verdict === 'SQL_ERROR' ? 'error' : 'wrong');
-
-    const engineLabel = res.engine ? res.engine.replace('mysql-8.0-paiza', 'MySQL 8.0') : 'MySQL 8.0';
-    $('consoleRuntime').textContent = `${engineLabel}${res.timeMs ? ` · ${res.timeMs} ms` : ''}`;
-
-    // Update browser localStorage status
-    if (isSubmit || q.norun || q.evalMode === 'dcl') {
-      Storage.markStatus(q.id, isOk ? 'solved' : 'attempted', {
-        verdict,
-        passedCount: res.passedCount,
-        totalCount: res.totalCount,
-      });
-    } else if (isOk && (q.cases || []).length <= 1) {
-      // Single-case question passing Run also counts as solved cleanly
-      Storage.markStatus(q.id, 'solved', {
-        verdict,
-        passedCount: res.passedCount,
-        totalCount: res.totalCount,
-      });
-    } else {
-      Storage.markStatus(q.id, 'attempted', {
-        verdict,
-        passedCount: res.passedCount,
-        totalCount: res.totalCount,
-      });
-    }
-
-    if (Storage.getStatus(q.id) === 'solved') {
-      $('qStatusBadge').textContent = 'Solved';
-      $('qStatusBadge').classList.remove('hidden');
-    }
+    const shouldSolve = ok && (isSubmit || (q.cases || []).length <= 1);
+    S.markStatus(q.id, shouldSolve ? 'solved' : 'attempted', { verdict: res.verdict, passedCount: res.passedCount, totalCount: res.totalCount });
+    $('qStatusBadge').classList.toggle('hidden', S.getStatus(q.id) !== 'solved');
     renderSidebar();
-    updateGlobalProgress();
+    updateStats();
 
-    // Build Console HTML
     let html = '';
-
-    if (res.stderr) {
-      html += `<div class="tp-error-box">${esc(res.stderr)}</div>`;
+    if (ok) {
+      html += `<div class="banner ok"><span><b>Accepted!</b> All ${res.totalCount} test case${res.totalCount > 1 ? 's' : ''} matched.</span>${hasNext() ? '<button type="button" class="mini-btn accent" data-next="1">Next Question &rarr;</button>' : ''}</div>`;
+      toast('Accepted — saved locally');
     }
+    if (res.stderr) html += `<div class="banner err">${esc(res.stderr)}</div>`;
 
-    if (res.dclMode) {
-      html += `<div class="${isOk ? 'tp-info-box' : 'tp-error-box'}">${esc(res.stdout)}</div>`;
-      html += (res.cases || [])
-        .map(c => `
-          <div class="tp-case-card">
-            <div class="tp-case-head ${c.passed ? 'pass' : 'fail'}">
-              <span>${c.passed ? '✓' : '✗'} ${esc(c.label)}</span>
-              <span>${c.passed ? 'Matched' : 'Missing'}</span>
-            </div>
-            <div style="padding:8px 11px;font-size:12px;color:var(--text-secondary)">
-              Expected clause: <code>${esc(c.expected)}</code>
-            </div>
-          </div>
-        `)
-        .join('');
-    } else {
-      html += (res.cases || [])
-        .map(c => `
-          <div class="tp-case-card">
-            <div class="tp-case-head ${c.passed ? 'pass' : 'fail'}">
-              <span>${c.passed ? '✓' : '✗'} Case ${c.index}: ${esc(c.label)}</span>
-              <span>${c.passed ? 'Passed' : 'Mismatch'}</span>
-            </div>
-            <div class="tp-case-grid">
-              <div class="tp-case-col">
-                <h5>Your Output</h5>
-                ${renderTsvOutput(c.actual, c.passed ? undefined : c.expected)}
-              </div>
-              <div class="tp-case-col">
-                <h5>Expected Output</h5>
-                ${renderTsvOutput(c.expected)}
-              </div>
-            </div>
-          </div>
-        `)
-        .join('');
-    }
-
-    $('consoleResultsPanel').innerHTML = html || '<div class="tp-console-placeholder">Execution completed.</div>';
-    if (isOk) showToast('Accepted! Progress saved in browser.');
+    html += (res.cases || []).map(c => `
+      <div class="case-card">
+        <div class="case-top ${c.passed ? 'pass' : 'fail'}">
+          <span>${c.passed ? '✓' : '✗'} Case ${c.index}: ${esc(c.label)}</span>
+          <span>${c.passed ? 'Passed' : 'Mismatch'}</span>
+        </div>
+        <div class="case-grid">
+          <div><h5>Your Output</h5>${renderTsv(c.actual, c.passed ? undefined : c.expected)}</div>
+          <div><h5>Expected Output</h5>${renderTsv(c.expected)}</div>
+        </div>
+      </div>`).join('');
+    $('consoleResultsPanel').innerHTML = html;
   }
 
-  async function runCustomScratchpad() {
-    const q = app.currentQuestion;
+  async function runScratchpad() {
     const sql = $('customSqlInput').value.trim();
-    if (!sql) {
-      $('customSqlOutput').innerHTML = '<div class="tp-error-box">Enter a SQL query above to run against the schema.</div>';
-      return;
-    }
-
+    if (!sql) return ($('customSqlOutput').innerHTML = '<div class="banner err">Enter a query above first.</div>');
     $('runCustomSqlBtn').disabled = true;
-    $('customSqlOutput').innerHTML = '<div class="tp-console-placeholder">Executing custom query on MySQL 8.0…</div>';
+    $('customSqlOutput').innerHTML = '<div class="empty-msg">Running on MySQL 8.0…</div>';
     try {
-      const resp = await fetch('/api/sql/run', {
+      const r = await fetch('/api/sql/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          custom: true,
-          headCode: q?.headCode || '',
-          code: sql,
-        }),
+        body: JSON.stringify({ custom: true, headCode: app.cur?.headCode || '', code: sql }),
       });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || 'Custom SQL execution failed');
-      let out = '';
-      if (data.stderr) out += `<div class="tp-error-box">${esc(data.stderr)}</div>`;
-      if (data.stdout) out += renderTsvOutput(data.stdout);
-      if (!out) out = '<div class="tp-info-box">Query executed successfully (0 rows returned).</div>';
-      $('customSqlOutput').innerHTML = out;
-    } catch (err) {
-      $('customSqlOutput').innerHTML = `<div class="tp-error-box">${esc(err.message)}</div>`;
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Execution failed');
+      $('customSqlOutput').innerHTML = (d.stderr ? `<div class="banner err">${esc(d.stderr)}</div>` : '')
+        + (d.stdout ? renderTsv(d.stdout) : (!d.stderr ? '<div class="banner ok">Executed cleanly (0 rows returned).</div>' : ''));
+    } catch (e) {
+      $('customSqlOutput').innerHTML = `<div class="banner err">${esc(e.message)}</div>`;
     } finally {
       $('runCustomSqlBtn').disabled = false;
     }
   }
 
-  /* -------------------- MCQ Pane -------------------- */
+  /* -------------------- MCQ Workbench -------------------- */
 
-  function renderMcqPane(q) {
+  function renderMcq(q) {
     $('codingPane').classList.add('hidden');
     $('mcqPane').classList.remove('hidden');
+    const sel = S.getMcqChoice(q.id), sub = S.isMcqSubmitted(q.id);
 
-    $('mcqInfoText').textContent = q.infoText || 'Choose any one';
+    $('mcqOptionsList').innerHTML = (q.options || []).map(o => {
+      const isSel = sel === o.label;
+      const cls = ['mcq-opt', isSel ? 'selected' : '', sub && o.label === q.answer ? 'correct' : '', sub && isSel && o.label !== q.answer ? 'wrong' : ''].filter(Boolean).join(' ');
+      return `<div class="${cls}" role="radio" tabindex="0" aria-checked="${isSel}" data-opt="${esc(o.label)}">
+        <span class="mcq-rad" aria-hidden="true"></span>
+        <div class="mcq-opt-txt"><b>${esc(o.label)}.</b>${renderMd(o.markdown).replace(/^<p>|<\/p>$/g, '')}</div>
+      </div>`;
+    }).join('');
 
-    const selected = Storage.getMcqChoice(q.id);
-    const submitted = Storage.isMcqSubmitted(q.id);
-    const listEl = $('mcqOptionsList');
-    listEl.innerHTML = '';
-
-    (q.options || []).forEach(opt => {
-      const row = document.createElement('div');
-      row.className = 'tp-mcq-opt';
-      row.setAttribute('role', 'radio');
-      row.setAttribute('tabindex', '0');
-
-      const isSel = selected === opt.label;
-      row.setAttribute('aria-checked', String(isSel));
-      if (isSel) row.classList.add('selected');
-
-      if (submitted) {
-        if (opt.label === q.answer) row.classList.add('correct');
-        else if (isSel && opt.label !== q.answer) row.classList.add('wrong');
-      }
-
-      row.innerHTML = `
-        <span class="tp-mcq-radio" aria-hidden="true"></span>
-        <div class="tp-mcq-opt-body">
-          <span class="tp-mcq-opt-label">${esc(opt.label)}.</span>
-          <span>${renderMarkdown(opt.markdown).replace(/^<p>|<\/p>$/g, '')}</span>
-        </div>
-      `;
-
-      const choose = () => {
-        Storage.setMcqChoice(q.id, opt.label);
-        Storage.setMcqSubmitted(q.id, false);
-        renderMcqPane(q);
-      };
-      row.addEventListener('click', choose);
-      row.addEventListener('keydown', e => {
-        if (e.key === ' ' || e.key === 'Enter') {
-          e.preventDefault();
-          choose();
-        }
-      });
-
-      listEl.appendChild(row);
-    });
-
-    const feedback = $('mcqFeedbackBox');
-    if (submitted && selected) {
-      const isRight = selected === q.answer;
-      feedback.className = 'tp-mcq-feedback ' + (isRight ? 'correct' : 'wrong');
-      $('mcqVerdictBadge').textContent = isRight ? '✓ Correct Answer' : '✗ Incorrect';
-      $('mcqCorrectLabel').textContent = `Correct Option: ${q.answer}`;
-      $('mcqExplanationBody').innerHTML = renderMarkdown(q.explanation || 'Verified answer.');
-      feedback.classList.remove('hidden');
-      $('mcqSavedNote').textContent = isRight ? 'Marked as solved in browser storage.' : 'Try again or review the explanation above.';
+    const fb = $('mcqFeedbackBox');
+    if (sub && sel) {
+      const ok = sel === q.answer;
+      fb.className = 'mcq-fb ' + (ok ? 'correct' : 'wrong');
+      $('mcqVerdictBadge').textContent = ok ? '✓ Spot on!' : '✗ Not quite';
+      $('mcqCorrectLabel').textContent = `· Correct answer: ${q.answer}`;
+      $('mcqNextBtn').classList.toggle('hidden', !ok || !hasNext());
+      $('mcqExplanationBody').innerHTML = renderMd(q.explanation || '');
+      $('mcqSavedNote').textContent = ok ? 'Marked solved in browser storage.' : 'Review the explanation or try again.';
     } else {
-      feedback.classList.add('hidden');
-      $('mcqSavedNote').textContent = selected
-        ? `Option ${selected} selected — click submit to verify.`
-        : 'Select an option and click submit to check instantly.';
+      fb.className = 'mcq-fb hidden';
+      $('mcqSavedNote').textContent = sel ? `Option ${sel} selected — click submit to check.` : 'Pick an option and submit to check instantly.';
     }
   }
 
-  function submitMcq() {
-    const q = app.currentQuestion;
-    if (!q || q.type !== 'MCQ') return;
-    const choice = Storage.getMcqChoice(q.id);
-    if (!choice) {
-      showToast('Select an option first.');
-      return;
-    }
+  /* -------------------- Events & Init -------------------- */
 
-    const isRight = choice === q.answer;
-    Storage.setMcqSubmitted(q.id, true);
-    Storage.markStatus(q.id, isRight ? 'solved' : 'attempted', {
-      verdict: isRight ? 'CORRECT' : 'WRONG',
-      choice,
-    });
+  function bindAll() {
+    const goDash = () => setView('dashboard');
+    $('brandHomeBtn').onclick = $('headerHomeBtn').onclick = $('navDashboardBtn').onclick = goDash;
+    $('navWorkbenchBtn').onclick = () => setView('workbench');
 
-    if (isRight) {
-      $('qStatusBadge').textContent = 'Solved';
-      $('qStatusBadge').classList.remove('hidden');
-      showToast('Correct! Saved to browser storage.');
-    }
-    renderMcqPane(q);
-    renderSidebar();
-    updateGlobalProgress();
-  }
-
-  /* -------------------- Split Gutter Dragging -------------------- */
-
-  function initSplitGutter() {
-    const gutter = $('splitGutter');
-    const leftPane = $('questionPane');
-    const wb = $('workbenchView');
-    let dragging = false;
-
-    gutter.addEventListener('mousedown', e => {
-      e.preventDefault();
-      dragging = true;
-      gutter.classList.add('dragging');
-      document.body.style.cursor = 'col-resize';
-    });
-
-    window.addEventListener('mousemove', e => {
-      if (!dragging) return;
-      const rect = wb.getBoundingClientRect();
-      const sidebarW = $('questionSidebar').getBoundingClientRect().width;
-      const minW = 280;
-      const maxW = rect.width - sidebarW - 340;
-      const nextW = Math.max(minW, Math.min(maxW, e.clientX - rect.left - sidebarW));
-      leftPane.style.width = `${nextW}px`;
-    });
-
-    window.addEventListener('mouseup', () => {
-      if (!dragging) return;
-      dragging = false;
-      gutter.classList.remove('dragging');
-      document.body.style.cursor = '';
-    });
-  }
-
-  /* -------------------- Event Binding -------------------- */
-
-  function bindEvents() {
-    // Header Navigation
-    $('brandHomeBtn').addEventListener('click', () => setView('dashboard'));
-    $('headerHomeBtn').addEventListener('click', () => setView('dashboard'));
-    $('navDashboardBtn').addEventListener('click', () => setView('dashboard'));
-    $('navWorkbenchBtn').addEventListener('click', () => setView('workbench'));
-
-    // Timer controls
-    $('timerToggleBtn').addEventListener('click', () => {
+    $('timerToggleBtn').onclick = () => {
       app.timerPaused = !app.timerPaused;
       $('timerToggleBtn').classList.toggle('paused', app.timerPaused);
-      showToast(app.timerPaused ? 'Session timer paused' : 'Session timer resumed');
-    });
-    $('timerResetBtn').addEventListener('click', () => {
-      app.timerSec = 0;
-      Storage.setTimerSeconds(0);
-      $('sessionTimer').textContent = formatTime(0);
-      showToast('Session timer reset');
-    });
+      toast(app.timerPaused ? 'Timer paused' : 'Timer resumed');
+    };
+    $('timerResetBtn').onclick = () => {
+      app.timerSec = 0; S.setTimerSeconds(0); $('sessionTimer').textContent = '00:00:00';
+      toast('Timer reset');
+    };
 
-    // Header Topic Selector
-    $('headerTopicSelect').addEventListener('change', e => {
+    $('headerTopicSelect').onchange = e => {
       app.filters.topic = e.target.value;
-      Storage.setActiveTopic(app.filters.topic);
-      computeFiltered();
-      if (app.view === 'dashboard') {
-        renderDashboard();
-      } else if (app.filteredQuestions.length) {
-        const first = app.filteredQuestions.find(q => Storage.getStatus(q.id) !== 'solved') || app.filteredQuestions[0];
-        openQuestion(first.id, app.filteredQuestions, getQueueSectionLabel());
-      }
-    });
+      S.setActiveTopic(app.filters.topic);
+      applyFilters();
+      if (app.view === 'dashboard') renderDashboard();
+      else if (app.filtered.length) openQuestion((app.filtered.find(q => S.getStatus(q.id) !== 'solved') || app.filtered[0]).id, app.filtered, sectionLabel());
+    };
 
-    // Settings Dropdown
-    $('settingsMenuBtn').addEventListener('click', e => {
+    // Settings menu
+    $('settingsMenuBtn').onclick = e => {
       e.stopPropagation();
-      const dd = $('settingsDropdown');
-      const open = dd.classList.toggle('hidden');
-      $('settingsMenuBtn').setAttribute('aria-expanded', String(!open));
-    });
+      const hidden = $('settingsDropdown').classList.toggle('hidden');
+      $('settingsMenuBtn').setAttribute('aria-expanded', String(!hidden));
+    };
     document.addEventListener('click', e => {
       if (!e.target.closest('.tp-menu-wrap')) {
         $('settingsDropdown').classList.add('hidden');
@@ -1058,285 +572,283 @@
       }
     });
 
-    $('themeToggleBtn').addEventListener('click', () => {
-      const next = Storage.getTheme() === 'dark' ? 'light' : 'dark';
-      Storage.setTheme(next);
-      applyTheme(next);
+    $('themeToggleBtn').onclick = () => {
+      const next = S.getTheme() === 'dark' ? 'light' : 'dark';
+      S.setTheme(next); applyTheme(next);
       $('settingsDropdown').classList.add('hidden');
-    });
-
-    $('exportProgressBtn').addEventListener('click', () => {
-      const blob = new Blob([Storage.exportJson()], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `testsql-progress-${new Date().toISOString().slice(0, 10)}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-      $('settingsDropdown').classList.add('hidden');
-      showToast('Progress exported as JSON');
-    });
-
-    $('importProgressBtn').addEventListener('click', () => {
-      $('importFileInput').click();
-      $('settingsDropdown').classList.add('hidden');
-    });
-
-    $('importFileInput').addEventListener('change', async e => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      try {
-        const text = await file.text();
-        Storage.importJson(text);
-        app.collapsedTopics = Storage.getCollapsedTopics();
-        applyTheme(Storage.getTheme());
-        updateGlobalProgress();
-        if (app.view === 'dashboard') renderDashboard();
-        else if (app.currentQuestion) openQuestion(app.currentQuestion.id, app.workbenchQueue);
-        showToast('Progress imported successfully');
-      } catch (err) {
-        showToast('Import failed: ' + err.message);
-      }
-      e.target.value = '';
-    });
-
-    $('resetAllProgressBtn').addEventListener('click', () => {
-      $('settingsDropdown').classList.add('hidden');
-      if (!window.confirm('Reset all local SQL drafts, MCQ choices, and solved progress?')) return;
-      Storage.resetAll();
-      app.timerSec = 0;
-      $('sessionTimer').textContent = formatTime(0);
-      updateGlobalProgress();
-      if (app.view === 'dashboard') renderDashboard();
-      else if (app.currentQuestion) openQuestion(app.currentQuestion.id, app.workbenchQueue);
-      showToast('All local progress cleared');
-    });
-
-    // Dashboard buttons & filters
-    $('continuePracticeBtn').addEventListener('click', () => {
-      const lastId = Storage.getLastQuestionId();
-      const target =
-        app.questions.find(q => q.id === lastId) ||
-        app.questions.find(q => Storage.getStatus(q.id) !== 'solved') ||
-        app.questions[0];
-      if (target) openQuestion(target.id, app.filteredQuestions.length ? app.filteredQuestions : app.questions, getQueueSectionLabel());
-    });
-
-    $('randomUnsolvedBtn').addEventListener('click', () => {
-      const pool = app.filteredQuestions.filter(q => Storage.getStatus(q.id) !== 'solved');
-      const source = pool.length ? pool : app.filteredQuestions;
-      if (!source.length) return;
-      const pick = source[Math.floor(Math.random() * source.length)];
-      openQuestion(pick.id, app.filteredQuestions, getQueueSectionLabel());
-    });
-
-    $('searchInput').addEventListener('input', e => {
-      app.filters.search = e.target.value;
-      renderDashboard();
-    });
-
-    document.querySelectorAll('.filter-group').forEach(group => {
-      const key = group.dataset.filterGroup;
-      group.querySelectorAll('.filter-chip').forEach(chip => {
-        chip.addEventListener('click', () => {
-          group.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
-          chip.classList.add('active');
-          app.filters[key] = chip.dataset.value;
-          renderDashboard();
-        });
+    };
+    $('exportProgressBtn').onclick = () => {
+      const a = Object.assign(document.createElement('a'), {
+        href: URL.createObjectURL(new Blob([S.exportJson()], { type: 'application/json' })),
+        download: `testsql-backup-${new Date().toISOString().slice(0, 10)}.json`,
       });
+      a.click(); URL.revokeObjectURL(a.href);
+      $('settingsDropdown').classList.add('hidden');
+      toast('Backup downloaded');
+    };
+    $('importProgressBtn').onclick = () => { $('importFileInput').click(); $('settingsDropdown').classList.add('hidden'); };
+    $('importFileInput').onchange = async e => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      try {
+        S.importJson(await f.text());
+        app.collapsed = S.getCollapsedTopics();
+        applyTheme(S.getTheme());
+        app.view === 'dashboard' ? renderDashboard() : openQuestion(app.cur.id, app.queue);
+        toast('Backup restored');
+      } catch (err) { toast('Import failed: ' + err.message); }
+      e.target.value = '';
+    };
+    $('resetAllProgressBtn').onclick = () => {
+      $('settingsDropdown').classList.add('hidden');
+      if (!confirm('Reset all local SQL drafts, MCQ answers, and solved status?')) return;
+      S.resetAll(); app.runCache.clear(); app.timerSec = 0; $('sessionTimer').textContent = '00:00:00';
+      app.view === 'dashboard' ? renderDashboard() : openQuestion(app.cur.id, app.queue);
+      toast('Local progress cleared');
+    };
+
+    // Dashboard controls + single delegated listener for all 192 rows
+    $('continuePracticeBtn').onclick = () => {
+      const t = app.qMap.get(S.getLastQuestionId()) || app.questions.find(q => S.getStatus(q.id) !== 'solved') || app.questions[0];
+      if (t) openQuestion(t.id, app.filtered.length ? app.filtered : app.questions, sectionLabel());
+    };
+    $('randomUnsolvedBtn').onclick = () => {
+      const pool = app.filtered.filter(q => S.getStatus(q.id) !== 'solved');
+      const src = pool.length ? pool : app.filtered;
+      if (src.length) openQuestion(src[(Math.random() * src.length) | 0].id, app.filtered, sectionLabel());
+    };
+
+    let searchT = 0;
+    $('searchInput').oninput = e => {
+      app.filters.search = e.target.value;
+      clearTimeout(searchT);
+      searchT = setTimeout(renderDashboard, 80);
+    };
+
+    document.querySelectorAll('.chip-grp').forEach(grp => {
+      grp.onclick = e => {
+        const chip = e.target.closest('.chip');
+        if (!chip) return;
+        grp.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+        chip.classList.add('active');
+        app.filters[grp.dataset.filter] = chip.dataset.val;
+        renderDashboard();
+      };
     });
 
-    $('expandAllTopicsBtn').addEventListener('click', () => {
-      app.collapsedTopics.clear();
-      Storage.setCollapsedTopics(app.collapsedTopics);
-      renderDashboard();
-    });
+    $('expandAllTopicsBtn').onclick = () => { app.collapsed.clear(); S.setCollapsedTopics(app.collapsed); renderDashboard(); };
+    $('collapseAllTopicsBtn').onclick = () => { app.topics.forEach(t => app.collapsed.add(t.id)); S.setCollapsedTopics(app.collapsed); renderDashboard(); };
 
-    $('collapseAllTopicsBtn').addEventListener('click', () => {
-      app.topics.forEach(t => app.collapsedTopics.add(t.id));
-      Storage.setCollapsedTopics(app.collapsedTopics);
-      renderDashboard();
-    });
+    $('topicsContainer').onclick = e => {
+      const openBtn = e.target.closest('[data-open]');
+      if (openBtn) return openQuestion(openBtn.dataset.open, app.filtered, sectionLabel());
 
-    // Workbench Sidebar & Navigation
-    $('sidebarToggleBtn').addEventListener('click', () => {
-      const collapsed = $('questionSidebar').classList.toggle('collapsed');
-      $('sidebarToggleGlyph').innerHTML = collapsed ? '&rsaquo;' : '&lsaquo;';
-    });
-
-    $('prevQuestionBtn').addEventListener('click', () => navigateStep(-1));
-    $('nextQuestionBtn').addEventListener('click', () => navigateStep(1));
-
-    // Hint/Solution buttons
-    $('copySolutionBtn').addEventListener('click', async () => {
-      if (!app.currentQuestion?.solution) return;
-      await navigator.clipboard.writeText(app.currentQuestion.solution).catch(() => {});
-      showToast('Model SQL copied');
-    });
-
-    $('loadSolutionBtn').addEventListener('click', () => {
-      if (!app.currentQuestion?.solution) return;
-      app.editor.setValue(app.currentQuestion.solution);
-      Storage.saveDraft(app.currentQuestion.id, app.currentQuestion.solution);
-      showToast('Model SQL loaded into editor');
-    });
-
-    // Editor toolbar
-    $('toggleHeadBtn').addEventListener('click', () => setHeadCollapsed(!app.headCollapsed));
-    $('headFoldBtn').addEventListener('click', () => setHeadCollapsed(!app.headCollapsed));
-    $('copyHeadBtn').addEventListener('click', async () => {
-      if (!app.currentQuestion?.headCode) return;
-      await navigator.clipboard.writeText(app.currentQuestion.headCode).catch(() => {});
-      showToast('Setup schema SQL copied');
-    });
-    $('fullscreenEditorBtn').addEventListener('click', () => {
-      $('workbenchView').classList.toggle('focus-editor');
-    });
-
-    // Console & Coding actions
-    $('consoleToggleBtn').addEventListener('click', () => {
-      const hidden = $('consoleDrawer').classList.contains('hidden');
-      if (hidden) openConsole();
-      else closeConsole();
-    });
-    $('consoleCloseBtn').addEventListener('click', closeConsole);
-
-    document.querySelectorAll('.tp-console-tab').forEach(btn => {
-      btn.addEventListener('click', () => switchConsoleTab(btn.dataset.ctab));
-    });
-
-    $('customModeCheckbox').addEventListener('change', e => {
-      if (e.target.checked) openConsole('custom');
-    });
-
-    $('runCustomSqlBtn').addEventListener('click', runCustomScratchpad);
-    $('runCodeBtn').addEventListener('click', () => runOrSubmitCoding(false));
-    $('submitCodeBtn').addEventListener('click', () => runOrSubmitCoding(true));
-
-    $('resetCodeBtn').addEventListener('click', () => {
-      if (!app.currentQuestion) return;
-      if (app.editor.getValue().trim() && !window.confirm('Clear your SQL draft for this question?')) return;
-      app.editor.setValue('');
-      Storage.clearDraft(app.currentQuestion.id);
-      showToast('Editor cleared');
-    });
-
-    // MCQ actions
-    $('clearMcqBtn').addEventListener('click', () => {
-      if (!app.currentQuestion) return;
-      Storage.clearMcq(app.currentQuestion.id);
-      renderMcqPane(app.currentQuestion);
-      renderSidebar();
-      updateGlobalProgress();
-    });
-    $('submitMcqBtn').addEventListener('click', submitMcq);
-
-    // Lightbox close
-    $('lightboxCloseBtn').addEventListener('click', () => $('imageLightbox').classList.add('hidden'));
-    $('imageLightbox').addEventListener('click', e => {
-      if (e.target === $('imageLightbox')) $('imageLightbox').classList.add('hidden');
-    });
-
-    // Global keyboard shortcuts
-    window.addEventListener('keydown', e => {
-      if (e.key === 'Escape' && !$('imageLightbox').classList.contains('hidden')) {
-        $('imageLightbox').classList.add('hidden');
+      const prac = e.target.closest('[data-practice]');
+      if (prac) {
+        const list = app._byTopic?.get(prac.dataset.practice) || [];
+        if (list.length) {
+          const first = list.find(q => S.getStatus(q.id) !== 'solved') || list[0];
+          openQuestion(first.id, list, app.topicMap.get(prac.dataset.practice)?.shortTitle);
+        }
         return;
       }
-      if (app.view === 'workbench' && e.altKey && e.key === 'ArrowLeft') {
-        e.preventDefault();
-        navigateStep(-1);
-      } else if (app.view === 'workbench' && e.altKey && e.key === 'ArrowRight') {
-        e.preventDefault();
-        navigateStep(1);
+
+      const head = e.target.closest('[data-toggle]');
+      if (head) {
+        const tid = head.dataset.toggle;
+        const card = head.parentElement;
+        const body = card.querySelector('.topic-body');
+        if (app.collapsed.has(tid)) {
+          app.collapsed.delete(tid);
+          if (body.dataset.rendered !== '1') {
+            body.innerHTML = renderTopicTable(app._byTopic?.get(tid) || []);
+            body.dataset.rendered = '1';
+          }
+          card.classList.remove('collapsed');
+        } else {
+          app.collapsed.add(tid);
+          card.classList.add('collapsed');
+        }
+        S.setCollapsedTopics(app.collapsed);
+      }
+    };
+
+    // Workbench delegated listeners
+    $('sidebarList').onclick = e => {
+      const btn = e.target.closest('[data-qid]');
+      if (btn) openQuestion(btn.dataset.qid, app.queue);
+    };
+    $('sidebarToggleBtn').onclick = () => {
+      const c = $('questionSidebar').classList.toggle('collapsed');
+      $('sidebarToggleGlyph').innerHTML = c ? '&rsaquo;' : '&lsaquo;';
+    };
+    $('prevQuestionBtn').onclick = () => stepQuestion(-1);
+    $('nextQuestionBtn').onclick = () => stepQuestion(1);
+    $('mcqNextBtn').onclick = () => stepQuestion(1);
+
+    $('qStatement').onclick = e => {
+      if (e.target.tagName === 'IMG') {
+        $('lightboxImg').src = e.target.src;
+        $('imageLightbox').classList.remove('hidden');
+      }
+    };
+    $('consoleResultsPanel').onclick = e => {
+      if (e.target.closest('[data-next]')) stepQuestion(1);
+    };
+
+    $('copySolutionBtn').onclick = () => {
+      if (!app.cur?.solution) return;
+      navigator.clipboard.writeText(app.cur.solution).catch(() => {});
+      toast('Model SQL copied');
+    };
+    $('loadSolutionBtn').onclick = () => {
+      if (!app.cur?.solution) return;
+      app.editor.setValue(app.cur.solution);
+      S.saveDraft(app.cur.id, app.cur.solution);
+      toast('Loaded into editor');
+    };
+
+    $('toggleHeadBtn').onclick = $('headFoldBtn').onclick = () => setHeadCollapsed(!app.headCollapsed);
+    $('copyHeadBtn').onclick = () => {
+      if (!app.cur?.headCode) return;
+      navigator.clipboard.writeText(app.cur.headCode).catch(() => {});
+      toast('Schema copied');
+    };
+    $('fullscreenEditorBtn').onclick = () => $('workbenchView').classList.toggle('focus-editor');
+
+    $('consoleToggleBtn').onclick = () => {
+      const hidden = $('consoleDrawer').classList.contains('hidden');
+      if (hidden) showConsole();
+      else { $('consoleDrawer').classList.add('hidden'); $('consoleToggleArrow').innerHTML = '&#9650;'; }
+    };
+    $('consoleCloseBtn').onclick = () => { $('consoleDrawer').classList.add('hidden'); $('consoleToggleArrow').innerHTML = '&#9650;'; };
+    document.querySelector('.con-tabs').onclick = e => {
+      const t = e.target.closest('.con-tab');
+      if (t) showConsole(t.dataset.ctab);
+    };
+    $('customModeCheckbox').onchange = e => { if (e.target.checked) showConsole('custom'); };
+    $('runCustomSqlBtn').onclick = runScratchpad;
+    $('runCodeBtn').onclick = () => runCoding(false);
+    $('submitCodeBtn').onclick = () => runCoding(true);
+    $('resetCodeBtn').onclick = () => {
+      if (!app.cur || (app.editor.getValue().trim() && !confirm('Clear your SQL draft for this question?'))) return;
+      app.editor.setValue(''); S.clearDraft(app.cur.id); toast('Draft cleared');
+    };
+
+    // Delegated MCQ radio clicks & keyboard
+    const pickOpt = el => {
+      const opt = el?.closest('[data-opt]');
+      if (!opt || !app.cur) return;
+      S.setMcqChoice(app.cur.id, opt.dataset.opt);
+      S.setMcqSubmitted(app.cur.id, false);
+      renderMcq(app.cur);
+    };
+    $('mcqOptionsList').onclick = e => pickOpt(e.target);
+    $('mcqOptionsList').onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); pickOpt(e.target); } };
+    $('clearMcqBtn').onclick = () => {
+      if (!app.cur) return;
+      S.clearMcq(app.cur.id); renderMcq(app.cur); renderSidebar(); updateStats();
+    };
+    $('submitMcqBtn').onclick = () => {
+      const q = app.cur;
+      if (!q || q.type !== 'MCQ') return;
+      const ch = S.getMcqChoice(q.id);
+      if (!ch) return toast('Select an option first');
+      const ok = ch === q.answer;
+      S.setMcqSubmitted(q.id, true);
+      S.markStatus(q.id, ok ? 'solved' : 'attempted', { verdict: ok ? 'CORRECT' : 'WRONG', ch });
+      if (ok) { $('qStatusBadge').classList.remove('hidden'); toast('Correct — saved locally'); }
+      renderMcq(q); renderSidebar(); updateStats();
+    };
+
+    // Lightbox & Split Gutter
+    $('lightboxCloseBtn').onclick = () => $('imageLightbox').classList.add('hidden');
+    $('imageLightbox').onclick = e => { if (e.target === $('imageLightbox')) $('imageLightbox').classList.add('hidden'); };
+
+    let drag = false;
+    $('splitGutter').onmousedown = e => { e.preventDefault(); drag = true; $('splitGutter').classList.add('dragging'); document.body.style.cursor = 'col-resize'; };
+    window.addEventListener('mousemove', e => {
+      if (!drag) return;
+      const r = $('workbenchView').getBoundingClientRect(), sw = $('questionSidebar').getBoundingClientRect().width;
+      $('questionPane').style.width = `${Math.max(280, Math.min(r.width - sw - 340, e.clientX - r.left - sw))}px`;
+    });
+    window.addEventListener('mouseup', () => { if (drag) { drag = false; $('splitGutter').classList.remove('dragging'); document.body.style.cursor = ''; } });
+
+    window.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && !$('imageLightbox').classList.contains('hidden')) return $('imageLightbox').classList.add('hidden');
+      if (app.view === 'workbench' && e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        e.preventDefault(); stepQuestion(e.key === 'ArrowRight' ? 1 : -1);
       }
     });
   }
 
-  function navigateStep(delta) {
-    if (!app.currentQuestion || !app.workbenchQueue.length) return;
-    const idx = app.workbenchQueue.findIndex(x => x.id === app.currentQuestion.id);
-    const next = idx + delta;
-    if (next >= 0 && next < app.workbenchQueue.length) {
-      openQuestion(app.workbenchQueue[next].id, app.workbenchQueue);
-    }
+  function applyTheme(t) {
+    document.documentElement.setAttribute('data-theme', t);
+    $('themeToggleBtn').textContent = t === 'dark' ? 'Light Theme' : 'Dark Theme';
   }
 
-  /* -------------------- Bootstrap -------------------- */
-
-  async function init() {
-    applyTheme(Storage.getTheme());
-    startTimer();
-    initSplitGutter();
-
-    app.editor = new window.TestSQLEditor($('editorMainHost'), {
-      onChange: val => {
-        if (app.currentQuestion && app.currentQuestion.type === 'Coding') {
-          Storage.saveDraft(app.currentQuestion.id, val);
-        }
-      },
-      onRun: () => runOrSubmitCoding(false),
-      onSubmit: () => runOrSubmitCoding(true),
-    });
-
-    bindEvents();
-
-    // Load question bank (static JSON first for instant Vercel CDN speed, fallback to /api/questions)
-    let bank = null;
-    try {
-      const r = await fetch('data/questions.json');
-      if (r.ok) bank = await r.json();
-    } catch {
-      // fallback below
-    }
-    if (!bank) {
-      const r2 = await fetch('/api/questions');
-      if (!r2.ok) throw new Error('Unable to load DBMS question bank');
-      bank = await r2.json();
-    }
-
+  function hydrateBank(bank, initialRender) {
     app.bank = bank;
     app.topics = bank.topics || [];
-    app.questions = bank.questions || [];
-    app.workbenchQueue = app.questions;
+    app.topicMap = new Map(app.topics.map(t => [t.id, t]));
+    app.questions = (bank.questions || []).map(q => {
+      const t = app.topicMap.get(q.topicId);
+      q._hay = `${q.title} ${q.subTopic || ''} ${t?.title || ''} ${q.statementMarkdown}`.toLowerCase();
+      return q;
+    });
+    app.qMap = new Map(app.questions.map(q => [q.id, q]));
+    app.queue = app.questions;
 
-    $('bankMetaLabel').textContent = `${app.topics.length} Topics · ${bank.meta.codingCount} Coding · ${bank.meta.mcqCount} MCQs`;
-
-    // Populate Header Topic Selector
     const sel = $('headerTopicSelect');
-    sel.innerHTML = `<option value="all">All DBMS Topics (${app.questions.length})</option>`;
-    for (const t of app.topics) {
-      const opt = document.createElement('option');
-      opt.value = t.id;
-      opt.textContent = `${String(t.order).padStart(2, '0')}. ${t.title} (${t.total})`;
-      sel.appendChild(opt);
-    }
+    sel.innerHTML = `<option value="all">All DBMS Topics (${app.questions.length})</option>`
+      + app.topics.map(t => `<option value="${t.id}">${String(t.order).padStart(2, '0')}. ${esc(t.title)} (${t.total})</option>`).join('');
 
-    const savedTopic = Storage.getActiveTopic();
-    if (savedTopic && (savedTopic === 'all' || app.topics.some(t => t.id === savedTopic))) {
-      app.filters.topic = savedTopic;
-      sel.value = savedTopic;
-    }
+    const savedTopic = S.getActiveTopic();
+    app.filters.topic = savedTopic === 'all' || app.topicMap.has(savedTopic) ? savedTopic : 'all';
+    sel.value = app.filters.topic;
+    applyFilters();
+    updateStats();
 
-    computeFiltered();
-    updateGlobalProgress();
-
-    // Deep-link via URL hash (#q=ete-pq1)
-    const hashMatch = window.location.hash.match(/^#q=(.+)$/);
-    if (hashMatch) {
-      const targetId = decodeURIComponent(hashMatch[1]);
-      if (app.questions.some(q => q.id === targetId)) {
-        openQuestion(targetId, app.filteredQuestions.length ? app.filteredQuestions : app.questions, getQueueSectionLabel());
-        return;
+    if (initialRender) {
+      const m = location.hash.match(/^#q=(.+)$/);
+      if (m && app.qMap.has(decodeURIComponent(m[1]))) {
+        return openQuestion(decodeURIComponent(m[1]), app.filtered.length ? app.filtered : app.questions, sectionLabel());
       }
+      setView('dashboard');
+    } else if (app.view === 'dashboard') {
+      renderDashboard();
     }
+  }
 
-    setView('dashboard');
+  async function init() {
+    applyTheme(S.getTheme());
+    $('sessionTimer').textContent = fmtTime(app.timerSec);
+    setInterval(() => {
+      if (app.timerPaused || document.hidden) return;
+      $('sessionTimer').textContent = fmtTime(++app.timerSec);
+      if (app.timerSec % 10 === 0) S.setTimerSeconds(app.timerSec);
+    }, 1000);
+
+    app.editor = new window.TestSQLEditor($('editorMainHost'), {
+      onChange: v => { if (app.cur?.type === 'Coding') S.saveDraft(app.cur.id, v); },
+      onRun: () => runCoding(false),
+      onSubmit: () => runCoding(true),
+    });
+    bindAll();
+
+    // Sub-5ms stale-while-revalidate boot from localStorage cache
+    const cached = S.getCachedBank();
+    if (cached?.questions?.length) hydrateBank(cached, true);
+
+    const fresh = await fetch('data/questions.json').then(r => r.ok ? r.json() : fetch('/api/questions').then(r2 => r2.json()));
+    S.setCachedBank(fresh);
+    if (!cached || cached.meta?.generatedAt !== fresh.meta?.generatedAt) {
+      hydrateBank(fresh, !cached);
+    }
   }
 
   init().catch(err => {
-    console.error('[TestSQL] init failed:', err);
-    $('topicsContainer').innerHTML = `<div class="tp-error-box">Failed to initialize TestSQL: ${esc(err.message)}</div>`;
+    console.error('[TestSQL]', err);
+    $('topicsContainer').innerHTML = `<div class="banner err">Failed to load TestSQL: ${esc(err.message)}</div>`;
   });
 })();
