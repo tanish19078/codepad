@@ -1,6 +1,6 @@
 # DBMS — Complete Self-Study & Exam Revision Guide
 
-> Covers the **entire DBMS syllabus** end-to-end — from fundamentals, ER modelling, Relational Algebra, and SQL through Views, Functional Dependencies, Normalization (1NF–BCNF with worked exercises), File Structures, Indexing/Hashing/B+ Trees, MySQL Stored Programs (Procedures, Functions, Loops, Cursors, Error Handling, Triggers), and Transactions/ACID.
+> Covers the **entire DBMS syllabus (Lectures 1–30)** end-to-end — from fundamentals, ER modelling, Relational Algebra, and SQL through Views, Functional Dependencies, Normalization (1NF–BCNF with worked exercises), File Structures, Indexing/Hashing/B+ Trees, MySQL Stored Programs (Procedures, Functions, Loops, Cursors, Error Handling, Triggers), Transactions/ACID, Concurrency Problems, Serializability, Lock-Based Protocols/Deadlocks, and Database Recovery.
 
 ## Table of Contents
 
@@ -39,8 +39,11 @@
   - [28. Control Flow Structures in MySQL](#28-control-flow-structures-in-mysql)
   - [29. Cursors & Error Handling in MySQL](#29-cursors--error-handling-in-mysql)
   - [30. Stored Procedures, Functions & Triggers in MySQL](#30-stored-procedures-functions--triggers-in-mysql)
-- **Part VI — Concurrency & Recovery**
+- **Part VI — Transactions, Concurrency Control & Database Recovery**
   - [31. Transactions, ACID Properties & Isolation Levels](#31-transactions-acid-properties--isolation-levels)
+  - [32. Concurrency Problems & Serializability Concepts](#32-concurrency-problems--serializability-concepts)
+  - [33. Lock-Based Protocols & Deadlocks](#33-lock-based-protocols--deadlocks)
+  - [34. Database Recovery](#34-database-recovery)
 - [Quick Exam Traps Checklist (All Units)](#quick-exam-traps-checklist-all-units)
 
 ---
@@ -510,7 +513,7 @@ ORDER BY name;        -- ORDER BY only once, at the very end
 - `ORDER BY` can appear only at the end, applying to the whole result.
 - `UNION`/`INTERSECT` are commutative; `MINUS`/`EXCEPT` is **not**.
 - Precedence: `INTERSECT` binds tighter than `UNION`/`EXCEPT` in the standard — use parentheses.
-- MySQL lacks `INTERSECT`/`EXCEPT` in older versions (emulate with joins / `NOT IN`).
+- MySQL 8.0.31+ natively supports `INTERSECT` and `EXCEPT` (still does **not** support Oracle's `MINUS` keyword); older MySQL versions emulate them with joins / `NOT EXISTS`.
 - These are **set** operations (dedupe); joins combine columns, set ops stack rows.
 
 ---
@@ -1013,14 +1016,6 @@ A **transaction** is a single logical unit of work (e.g., bank transfer = debit 
 `Active → Partially Committed → Committed → Terminated`  
 `Active / Partially Committed → Failed → Aborted (Rolled Back) → Terminated`
 
-### Concurrency Problems & Schedules
-- **Dirty Read:** Reading uncommitted data from a transaction that later aborts.
-- **Non-Repeatable Read:** Reading the same row twice and getting different values because another txn updated & committed it.
-- **Phantom Read:** Re-running a range query returns extra/missing rows inserted/deleted by another committed txn.
-- **Lost Update:** Two txns read the same value and overwrite each other's updates.
-- **Conflict Serializability:** Schedule is conflict-serializable iff its **precedence graph has NO cycles** (edges `Ti → Tj` for conflicting `R-W`, `W-R`, `W-W` on same data item).
-- **Cascadeless / Strict:** Cascadeless prevents dirty reads (no cascading rollbacks); Strict prevents reading OR overwriting uncommitted data (easiest recovery).
-
 ### SQL Isolation Levels
 | Isolation Level | Dirty Read | Non-Repeatable Read | Phantom Read | Default In |
 |---|---|---|---|---|
@@ -1037,6 +1032,202 @@ UPDATE accounts SET balance = balance + 500 WHERE id = 2;
 ROLLBACK TO sp1;   -- undo only back to sp1 (or ROLLBACK; to undo all)
 COMMIT;            -- make permanent (note: DDL auto-commits!)
 ```
+
+---
+
+## 32. Concurrency Problems & Serializability Concepts
+
+When multiple transactions interleave concurrently without proper control, schedules can violate consistency.
+
+### Classic Concurrency Problems (Know the Operation Pair!)
+
+| Problem | Conflict Pattern | Concrete Trace | Why It's Broken |
+|---|---|---|---|
+| **Dirty Read (Uncommitted Dependency)** | **W–R** (`T1` writes, `T2` reads, `T1` rolls back) | `T1: W(A=500)` → `T2: R(A=500)` → `T1: ROLLBACK` | `T2` used phantom/rolled-back data that never legally existed |
+| **Lost Update** | **R–W / W–W** (both read stale value, then write) | `T1: R(A=5000)` → `T2: R(A=5000), W(A=7000), COMMIT` → `T1: W(A=5500), COMMIT` | `T2`'s committed update (`7000`) is silently overwritten & lost |
+| **Unrepeatable / Non-Repeatable Read** | **R–W–R** (same row read twice differs) | `T1: R(A=500)` → `T2: W(A=800), COMMIT` → `T1: R(A=800)` | Within one transaction, the same row changes value mid-flight |
+| **Phantom Read** | Range query re-run sees new/deleted rows | `T1: SELECT COUNT(*) WHERE dept='IT'` (5) → `T2: INSERT IT row, COMMIT` → `T1` re-runs (6) | New "phantom" rows appear inside `T1`'s range predicate |
+| **Incorrect Summary** | Aggregate reads mix pre- and post-update rows | `T2` sums `A + B` after `T1` debited `A` but before `T1` credited `B` | Total sum is off by the transfer amount |
+
+### Schedules: Serial vs Non-Serial
+- **Serial Schedule:** Transactions run strictly one after another (zero interleaving). Always consistent, but poor CPU/I/O throughput.
+- **Non-Serial (Concurrent) Schedule:** Operations of `T1, T2, ...` interleave. Valid if it is **serializable** (produces the same result as *some* serial order).
+
+### Conflict Serializability (Most Tested!)
+Two operations from **different** transactions **conflict** iff they access the **same data item** and **at least one is a Write**:
+- `R(X)` & `R(X)` → **No conflict** (swappable)
+- `R(X)` & `W(X)` → **Conflict**
+- `W(X)` & `R(X)` → **Conflict**
+- `W(X)` & `W(X)` → **Conflict**
+
+- **Conflict Equivalent:** Schedule `S1` can be transformed into `S2` by swapping adjacent non-conflicting operations.
+- **Conflict Serializable:** Conflict-equivalent to some serial schedule.
+
+#### Precedence (Serialization) Graph Test (Step-by-Step)
+1. Create one node per transaction (`T1, T2, ...`).
+2. Add a directed edge **`Ti → Tj`** whenever an operation of `Ti` appears **before** a **conflicting** operation of `Tj` on the same item (`R_i(X)→W_j(X)`, `W_i(X)→R_j(X)`, or `W_i(X)→W_j(X)`).
+3. **Result:**
+   - **No cycle (DAG)** ⇒ **Conflict Serializable!** Topological sort gives the equivalent serial order(s).
+   - **Has a cycle** ⇒ **NOT Conflict Serializable.**
+
+**Worked Example:**
+- `S1`: `R1(A), W1(A), R2(A), W2(A), R1(B), W1(B), R2(B), W2(B)`
+  - On `A`: `W1(A)` before `R2(A)` → `T1 → T2`.
+  - On `B`: `W1(B)` before `R2(B)` → `T1 → T2`.
+  - Graph has only `T1 → T2` (acyclic!) ⇒ **Conflict Serializable**, equivalent to serial order **`T1 → T2`**.
+- `S2`: `R1(A), W2(A), W1(A)`
+  - `R1(A)` before `W2(A)` → `T1 → T2`; `W2(A)` before `W1(A)` → `T2 → T1`.
+  - Cycle `T1 ⇄ T2` ⇒ **NOT Conflict Serializable**.
+
+### View Serializability (Broader than Conflict Serializability)
+Two schedules `S1` and `S2` are **view equivalent** if for every data item `X`:
+1. **Initial Read:** Same transaction reads the initial value of `X`.
+2. **Updated Read (Read-From):** If `Tj` reads `X` written by `Ti` in `S1`, it must also read `X` written by `Ti` in `S2`.
+3. **Final Write:** Same transaction performs the final `W(X)`.
+
+- Every **Conflict Serializable** schedule is **View Serializable**, **not** vice versa.
+- **Exam Shortcut:** A schedule that is **View Serializable but NOT Conflict Serializable** always contains a **Blind Write** (writing `W(X)` without ever reading `R(X)` first).
+
+### Schedule Recoverability Hierarchy
+`Strict ⊂ Cascadeless (ACA) ⊂ Recoverable ⊂ All Schedules`
+
+| Schedule Class | Rule | Prevents |
+|---|---|---|
+| **Recoverable** | If `Tj` reads `X` written by `Ti`, then `Ti` must `COMMIT` **before** `Tj` commits | Unrecoverable committed dirty reads |
+| **Cascadeless (ACA — Avoids Cascading Aborts)** | `Tj` can read `X` written by `Ti` **only after** `Ti` commits | Dirty reads & cascading rollbacks |
+| **Strict** | `Tj` can neither **read** nor **write** `X` until `Ti` commits or aborts | Dirty reads, cascading rollbacks, and dirty overwrites *(easiest recovery)* |
+
+---
+
+## 33. Lock-Based Protocols & Deadlocks
+
+### Lock Types & Compatibility Matrix
+- **Shared Lock (`S-Lock` / `lock-S(X)`):** Read-only. Multiple transactions may hold `S`-locks on `X` simultaneously.
+- **Exclusive Lock (`X-Lock` / `lock-X(X)`):** Read + Write. Only ONE transaction can hold an `X`-lock on `X`; blocks all other `S` and `X` locks.
+
+| Currently Held \ Requested | `S` (Shared) | `X` (Exclusive) |
+|---|---|---|
+| **`S` (Shared)** | ✅ **Compatible** | ❌ Wait |
+| **`X` (Exclusive)** | ❌ Wait | ❌ Wait |
+
+- **Lock Upgrade:** `S → X` (allowed during growing phase). **Lock Downgrade:** `X → S` (allowed during shrinking phase).
+
+### Two-Phase Locking Protocol (2PL)
+Every transaction's lock lifecycle is split into **two strict phases**:
+1. **Growing Phase:** Transaction may **acquire** locks (`S` or `X`), but may **NOT release** any lock.
+2. **Shrinking Phase:** Transaction may **release** locks, but may **NOT acquire** any new lock.
+- The instant a transaction acquires its **last lock** is called its **Lock Point** (equivalent serial order = order of lock points).
+- **Guarantee:** Basic 2PL guarantees **Conflict Serializability**, but **does NOT prevent deadlocks or cascading rollbacks**!
+
+### Variants of 2PL (High-Yield Exam Table)
+| 2PL Variant | Extra Rule | Conflict Serializable? | Cascadeless / Strict? | Deadlock-Free? |
+|---|---|---|---|---|
+| **Basic 2PL** | Growing phase then shrinking phase | ✅ Yes | ❌ No | ❌ No |
+| **Conservative (Static) 2PL** | Acquire **all** required locks upfront before starting (wait if any unavailable) | ✅ Yes | ❌ No | ✅ **Yes (Deadlock-free!)** |
+| **Strict 2PL** | Hold all **`X`-locks** until `COMMIT` or `ROLLBACK` | ✅ Yes | ✅ **Strict** | ❌ No |
+| **Rigorous 2PL** | Hold **both `S` and `X` locks** until `COMMIT` or `ROLLBACK` | ✅ Yes | ✅ **Strict** | ❌ No |
+
+*(Note: **Timestamp Ordering** and **Thomas Write Rule** are lock-free alternatives — Timestamp Ordering is deadlock-free but can cause starvation/cascading rollbacks.)*
+
+### Deadlocks
+A **deadlock** occurs when two or more transactions wait indefinitely for locks held by each other:
+- **Example:** `T1` holds `X(A)` and requests `X(B)`; `T2` holds `X(B)` and requests `X(A)` → circular wait.
+- **4 Necessary Conditions:** Mutual Exclusion, Hold and Wait, No Preemption, Circular Wait.
+
+#### 1. Deadlock Prevention (Using Transaction Timestamps `TS(T)`)
+Smaller timestamp = **Older** transaction; larger timestamp = **Younger** transaction.
+
+| Scheme | Type | If **Older `Ti`** requests lock held by **Younger `Tj`** | If **Younger `Ti`** requests lock held by **Older `Tj`** |
+|---|---|---|---|
+| **Wait-Die** | **Non-preemptive** | `Ti` **Waits** | `Ti` **Dies** (aborts & restarts with *same* timestamp) |
+| **Wound-Wait** | **Preemptive** | `Ti` **Wounds** `Tj` (`Tj` aborts & restarts) | `Ti` **Waits** |
+
+> **Mnemonic:** Both schemes always favor the **older** transaction! Restarting with the **original timestamp** prevents **starvation** (eventually every aborted transaction becomes the oldest).
+
+- **Lock Timeouts:** Abort a transaction if it waits longer than a timeout threshold (simple, used in MySQL `innodb_lock_wait_timeout`, can occasionally cause unnecessary aborts).
+
+#### 2. Deadlock Detection & Recovery
+- Maintain a **Wait-For Graph (WFG):** directed edge **`Ti → Tj`** means `Ti` is waiting for a lock held by `Tj`.
+- **Deadlock exists iff the Wait-For Graph contains a cycle!**
+- **Recovery Steps:**
+  1. **Victim Selection:** Choose the cheapest transaction to roll back (fewest updates, youngest, fewest locks held).
+  2. **Rollback:** Total rollback (abort & restart) or partial rollback to a savepoint.
+  3. **Prevent Starvation:** Limit how many times the same transaction can be picked as victim (factor rollback count into cost).
+
+### Starvation (Livelock)
+A transaction waits indefinitely for an `X`-lock while an endless stream of incoming `S`-lock requests keeps jumping ahead. **Fix:** FIFO lock request queue — grant an `S`-lock only if no `X`-lock request is already waiting ahead of it.
+
+---
+
+## 34. Database Recovery
+
+Ensures **Atomicity** and **Durability** despite failures.
+
+### Types of Database Failures
+1. **Transaction Failure:** Logical error (constraint violation, division by zero) or system error (deadlock abort).
+2. **System Crash (Fail-Stop):** Power failure or OS/DBMS crash — volatile RAM/buffer pool is lost, non-volatile disk remains intact.
+3. **Disk / Media Failure:** Head crash or disk corruption destroys non-volatile storage — requires **archival backups** + archived logs.
+
+### Log-Based Recovery & Write-Ahead Logging (WAL)
+Every database modification is recorded in an **append-only log** on stable storage:
+- `<Ti, START>` — transaction `Ti` started
+- `<Ti, X, old_val, new_val>` — `Ti` changed item `X` from `old_val` (for **UNDO**) to `new_val` (for **REDO**)
+- `<Ti, COMMIT>` — `Ti` committed
+- `<Ti, ABORT>` — `Ti` aborted
+
+> **WAL (Write-Ahead Logging) Rule (Must-Know MCQ!):** Before any modified data page is flushed from RAM to disk, its corresponding **log record MUST be flushed to stable storage first**.
+
+- Both **UNDO** and **REDO** must be **idempotent** (`UNDO(UNDO(X)) = UNDO(X)`, `REDO(REDO(X)) = REDO(X)`) so crashing mid-recovery and restarting recovery still yields the exact same state.
+
+### Deferred vs Immediate Database Modification
+| Technique | When do writes hit disk? | Log values stored | On Crash: Committed Txns | On Crash: Uncommitted Txns | Alias |
+|---|---|---|---|---|---|
+| **Deferred Modification** | Only **after** `<Ti, COMMIT>` | `<Ti, X, new_val>` only | **REDO** (forward) | **Nothing** (disk untouched) | **NO-UNDO / REDO** |
+| **Immediate Modification** | Allowed **before** `COMMIT` | `<Ti, X, old_val, new_val>` | **REDO** (forward, `new_val`) | **UNDO** (reverse, `old_val`) | **UNDO / REDO** |
+
+### Checkpoints & Worked Crash Recovery Trace
+Scanning the entire log from day 1 is slow. Periodically, the DBMS writes a **`<CHECKPOINT L>`** record:
+1. Flush all log records from memory to stable storage.
+2. Flush all modified (dirty) buffer blocks to disk.
+3. Write `<CHECKPOINT L>` to the log (where `L` = list of currently active transactions).
+
+**Crash Recovery Rule with Checkpoints:**
+- Ignore transactions that committed **before** the last `<CHECKPOINT>` (already safely on disk!).
+- **REDO** transactions that have `<Ti, COMMIT>` **after** the last `<CHECKPOINT>` (apply `new_val` in **forward** log order).
+- **UNDO** transactions that started (or were in `L`) with **no `<Ti, COMMIT>`** (restore `old_val` in **reverse** log order).
+
+**Worked Example:**
+```text
+<T1, START>
+<T1, A, 100, 200>
+<T1, COMMIT>
+<T2, START>
+<T2, B, 50, 75>
+<CHECKPOINT {T2}>
+<T3, START>
+<T3, C, 10, 20>
+<T2, COMMIT>
+<T4, START>
+<T4, D, 5, 9>
+--- SYSTEM CRASH ---
+```
+- **`T1`:** Committed before checkpoint → **Ignore** (already on disk).
+- **`T2`:** Active at checkpoint & committed after → **REDO** (`B = 75`).
+- **`T3`, `T4`:** Never committed → **UNDO** in reverse order (`D = 5`, then `C = 10`).
+
+### Shadow Paging (Non-Log Recovery Alternative)
+Maintains **two page tables** pointing to disk pages:
+- **Shadow Page Table:** Never modified during transaction execution (saved on disk).
+- **Current Page Table:** Copy-on-write — any modified page is written to a fresh disk block and updated only in the current table.
+- **Commit:** Atomically switch the single disk pointer to the current page table (`O(1)` commit).
+- **Crash / Abort:** Discard current page table — database is instantaneously restored to the shadow page table (**no UNDO/REDO logs needed!**).
+- **Drawbacks:** High disk fragmentation (breaks sequential locality), garbage collection overhead, and very hard to support concurrent multi-user transactions.
+
+### ARIES Recovery Algorithm (Quick Overview — Used in Modern RDBMS)
+Uses **Steal / No-Force** buffer management + **WAL** + **LSN (Log Sequence Numbers)** + **CLRs (Compensation Log Records)** in **3 phases**:
+1. **Analysis:** Scan forward from last checkpoint to identify dirty pages and active (loser) transactions at crash time.
+2. **Redo ("Repeating History"):** Replay all logged updates from the earliest dirty-page LSN forward (including uncommitted ones) to reconstruct exact pre-crash state.
+3. **Undo:** Scan backward to roll back all loser (uncommitted) transactions, writing CLRs so already-undone work isn't repeated if another crash happens.
 
 ---
 
@@ -1067,3 +1258,10 @@ COMMIT;            -- make permanent (note: DDL auto-commits!)
 23. Error handling: `NOT FOUND` (no rows), `1062` (duplicate key), `SQLEXCEPTION` (any error), `SIGNAL SQLSTATE '45000'` (custom error).
 24. Triggers: `SET NEW.col = ...` works **only in `BEFORE`** triggers; `INSERT` has only `NEW`, `DELETE` has only `OLD`, `UPDATE` has both.
 25. **ACID**: Atomicity & Durability = Recovery Manager; Isolation = Concurrency Control; Consistency = Integrity Constraints.
+26. **Conflict Serializability:** Acyclic precedence graph (`Ti → Tj` on `R-W`, `W-R`, `W-W`). Every conflict-serializable schedule is view-serializable, not vice versa (view-only requires a **blind write**).
+27. **2PL:** Growing (lock only) → Shrinking (unlock only) guarantees **conflict serializability**, NOT deadlock freedom. **Conservative 2PL** = deadlock-free; **Strict 2PL** = holds `X`-locks till commit (prevents cascading aborts).
+28. **Deadlock Prevention:** **Wait-Die** = older waits, younger dies (non-preemptive); **Wound-Wait** = older wounds younger, younger waits (preemptive). **Wait-For Graph** cycle = deadlock.
+29. **WAL Rule:** Flush log record to stable storage **before** flushing modified data block to disk.
+30. **Deferred Modification** = `NO-UNDO / REDO` (writes only after commit); **Immediate Modification** = `UNDO / REDO` (UNDO uncommitted in **reverse**, REDO committed in **forward** order).
+31. **Checkpoints:** Ignore txns committed *before* the last checkpoint; only REDO txns committed *after* it and UNDO uncommitted ones.
+32. **Shadow Paging:** Atomic page-table swap on commit (no logs/UNDO/REDO needed), but suffers from data fragmentation & poor concurrency.
