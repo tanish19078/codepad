@@ -75,6 +75,21 @@ const cases = [
       assert(/try\s*\{[\s\S]*?decodeURIComponent/.test(srv), 'server/index.js missing try/catch around decodeURIComponent');
     },
   },
+  {
+    id: 'eval-6-curated-sets-topic-coverage-and-safe-headcode',
+    desc: 'All 12 topics have MCQs, curated Set 2/3/6 questions avoid CREATE DATABASE, and REVOKE DCL uses FLUSH PRIVILEGES',
+    run() {
+      const bank = JSON.parse(fs.readFileSync(BANK_PATH, 'utf8'));
+      for (const t of bank.topics) {
+        assert(t.mcq >= 1, `Topic ${t.id} has 0 MCQs`);
+      }
+      const revokeQ = bank.questions.find(q => q.id === 'set3-q11');
+      assert(revokeQ && /FLUSH\s+PRIVILEGES/i.test(revokeQ.pre || ''), 'set3-q11 missing FLUSH PRIVILEGES pre');
+      for (const q of bank.questions.filter(x => x.type === 'Coding')) {
+        assert(!/\bCREATE\s+DATABASE\b/i.test(q.headCode || ''), `${q.id} headCode contains CREATE DATABASE (breaks multi-case sandbox)`);
+      }
+    },
+  },
 ];
 
 let pass = 0;

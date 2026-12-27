@@ -5,7 +5,7 @@
 (function () {
   const S = window.TestSQLStorage;
   const $ = id => document.getElementById(id);
-  const SRC_LABEL = { ETE: 'ETE Set 1', DBSTA: 'DBSTA Lab', ST2: 'ST2' };
+  const SRC_LABEL = { ETE: 'ETE Set 1', SET2: 'Set 2', SET3: 'Set 3', SET6: 'Set 6', DBSTA: 'DBSTA Lab', ST2: 'ST2' };
   const isMobile = () => window.matchMedia('(max-width: 820px)').matches;
 
   const app = {

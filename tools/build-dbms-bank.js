@@ -26,6 +26,7 @@ const {
 } = require('../server/services/mysql-runner');
 const { TOPICS, ETE_CODING, ETE_MCQS } = require('./sources/ete-set1-solutions');
 const { ETE_CODING_STATEMENTS, ETE_MCQ_STATEMENTS } = require('./sources/ete-set1-statements');
+const { CURATED_CODING, CURATED_MCQS } = require('./sources/curated-sets-2-3-6');
 
 const ROOT = path.join(__dirname, '..');
 const ETE_RAW_PATH = path.join(__dirname, 'sources', 'ete-set1-raw.json');
@@ -119,14 +120,14 @@ async function generateEteExpected(eteCodingItems) {
   const toRun = [];
 
   for (const q of runnable) {
-    const sig = sha256(
-      JSON.stringify({
-        headCode: q.headCode,
-        evalMode: q.evalMode,
-        solution: q.solution,
-        cases: q.cases.map(c => ({ mut: c.mut || '', check: c.check || '' })),
-      })
-    );
+    const sigPayload = {
+      headCode: q.headCode,
+      evalMode: q.evalMode,
+      solution: q.solution,
+      cases: q.cases.map(c => ({ mut: c.mut || '', check: c.check || '' })),
+    };
+    if (q.pre) sigPayload.pre = q.pre;
+    const sig = sha256(JSON.stringify(sigPayload));
     const cached = cache[q.id];
     if (cached && cached.sig === sig && Array.isArray(cached.expected) && cached.expected.length === q.cases.length) {
       q.cases.forEach((c, idx) => {
@@ -276,8 +277,57 @@ async function main() {
   eteCoding.sort((a, b) => a.sourceOrder - b.sourceOrder);
   eteMcqs.sort((a, b) => a.sourceOrder - b.sourceOrder);
 
-  // Generate & verify real MySQL 8.0 expected outputs for all runnable ETE coding questions
-  await generateEteExpected(eteCoding);
+  // Normalize curated Set 2 / Set 3 / Set 6 questions
+  const curatedSourceLabels = { SET2: 'Set 2', SET3: 'Set 3', SET6: 'Set 6' };
+  const curatedCoding = CURATED_CODING.map(q => ({
+    id: q.id,
+    sourceKey: q.id,
+    source: q.source,
+    sourceLabel: curatedSourceLabels[q.source] || q.source,
+    sourceOrder: q.sourceOrder,
+    topicId: q.topicId,
+    subTopic: q.subTopic || '',
+    title: String(q.title || '').trim(),
+    shortTitle: String(q.title || '').split(':')[0].trim(),
+    type: 'Coding',
+    evalMode: q.evalMode || 'query',
+    norun: false,
+    pre: q.pre || undefined,
+    statementMarkdown: String(q.statementMarkdown || '').trim(),
+    headCode: String(q.headCode || '').trim(),
+    hint: String(q.hint || '').trim(),
+    solution: String(q.solution || '').trim(),
+    cases: (q.cases || []).map((c, idx) => ({
+      label: c.label || `Sample Case ${idx + 1}`,
+      mut: c.mut || '',
+      check: c.check || '',
+      expected: c.expected || '',
+      hidden: Boolean(c.hidden),
+    })),
+    images: extractImagesFromMarkdown(q.statementMarkdown),
+  }));
+
+  const curatedMcqs = CURATED_MCQS.map(q => ({
+    id: q.id,
+    sourceKey: q.id,
+    source: q.source,
+    sourceLabel: curatedSourceLabels[q.source] || q.source,
+    sourceOrder: q.sourceOrder,
+    topicId: q.topicId,
+    subTopic: q.subTopic || '',
+    title: String(q.title || '').trim(),
+    shortTitle: `${curatedSourceLabels[q.source] || q.source} MCQ`,
+    type: 'MCQ',
+    infoText: 'Choose any one',
+    statementMarkdown: String(q.statementMarkdown || '').trim(),
+    options: normalizeOptions(q.options),
+    answer: String(q.answer || '').trim().toUpperCase(),
+    explanation: String(q.explanation || '').trim(),
+    images: extractImagesFromMarkdown(q.statementMarkdown),
+  }));
+
+  // Generate & verify real MySQL 8.0 expected outputs for all runnable ETE & curated Set 2/3/6 coding questions
+  await generateEteExpected([...eteCoding, ...curatedCoding]);
 
   // Normalize ST2 / DBSTA coding questions
   const st2Coding = (st2Bank.coding || []).map(q => {
@@ -334,8 +384,8 @@ async function main() {
     };
   });
 
-  // Merge all and deduplicate cleanly (keeping first occurrence: ETE -> DBSTA -> ST2)
-  const combined = [...eteCoding, ...st2Coding, ...eteMcqs, ...st2Mcqs];
+  // Merge all and deduplicate cleanly (keeping first occurrence: ETE -> SET2/3/6 -> DBSTA -> ST2)
+  const combined = [...eteCoding, ...curatedCoding, ...st2Coding, ...eteMcqs, ...curatedMcqs, ...st2Mcqs];
   const seenSig = new Map();
   const deduped = [];
   const duplicatesRemoved = [];
@@ -353,7 +403,7 @@ async function main() {
   // Group and order strictly by TOPICS order; inside each topic:
   // Coding first (ETE -> DBSTA -> ST2, numeric), then MCQs (ETE -> ST2, numeric)
   const topicOrderMap = new Map(TOPICS.map(t => [t.id, t.order]));
-  const sourceRank = { ETE: 1, DBSTA: 2, ST2: 3 };
+  const sourceRank = { ETE: 1, SET2: 2, SET3: 3, SET6: 4, DBSTA: 5, ST2: 6 };
 
   deduped.sort((a, b) => {
     const ta = topicOrderMap.get(a.topicId) ?? 999;
@@ -369,7 +419,7 @@ async function main() {
   // Assign global sr and per-topic topicIndex, plus enrich topic counts
   const topicCounts = new Map(TOPICS.map(t => [t.id, { total: 0, coding: 0, mcq: 0 }]));
   const topicTitleMap = new Map(TOPICS.map(t => [t.id, t.title]));
-  const sourceCounts = { ETE: 0, DBSTA: 0, ST2: 0 };
+  const sourceCounts = { ETE: 0, SET2: 0, SET3: 0, SET6: 0, DBSTA: 0, ST2: 0 };
 
   const finalQuestions = deduped.map((q, idx) => {
     const c = topicCounts.get(q.topicId);

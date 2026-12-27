@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Automated verification suite for TestSQL:
- *  1. Schema & asset integrity of server/data/questions.json (12 topics, 192 questions, 24 images)
+ *  1. Schema & asset integrity of server/data/questions.json (12 topics, 237 questions, 24 images)
  *  2. Unit tests for server/services/mysql-runner.js
  *  3. HTTP server, anti-scraping guard, security, and bad-condition tests (runs offline too!)
  *  4. Parallelized live MySQL 8.0 integration & LRU cache speed tests (skip with --offline)
@@ -138,12 +138,12 @@ async function runHttpSecuritySuite() {
       'X-TestSQL-Token': token,
     };
 
-    await checkAsync('GET /api/bank returns compact catalog (<40KB) with zero prose, answers, or solutions', async () => {
+    await checkAsync('GET /api/bank returns compact catalog (<50KB) with zero prose, answers, or solutions', async () => {
       const r = await httpReq(port, 'GET', '/api/bank', authHeaders);
       assert.strictEqual(r.status, 200);
-      assert(r.buf.length < 40_000, `Catalog too large: ${r.buf.length}B`);
+      assert(r.buf.length < 50_000, `Catalog too large: ${r.buf.length}B`);
       const data = JSON.parse(r.text);
-      assert.strictEqual(data.catalog.length, 192);
+      assert.strictEqual(data.catalog.length, 237);
       for (const item of data.catalog) {
         assert.strictEqual(item.statementMarkdown, undefined);
         assert.strictEqual(item.solution, undefined);
@@ -228,7 +228,7 @@ async function main() {
   check('Bank lives in server/data/questions.json (not public/)', () => {
     assert(!fs.existsSync(LEGACY_PUBLIC_BANK), 'public/data/questions.json must not exist');
     assert.strictEqual(bank.topics.length, 12);
-    assert.strictEqual(bank.questions.length, 192);
+    assert.strictEqual(bank.questions.length, 237);
     assert.strictEqual(bank.meta.total, bank.questions.length);
   });
 
@@ -257,9 +257,9 @@ async function main() {
     }
   });
 
-  check('All 98 Coding questions run live on MySQL 8.0 with verified expected outputs', () => {
+  check('All 126 Coding questions run live on MySQL 8.0 with verified expected outputs', () => {
     const coding = bank.questions.filter(q => q.type === 'Coding');
-    assert.strictEqual(coding.length, 98);
+    assert.strictEqual(coding.length, 126);
     for (const q of coding) {
       assert(q.statementMarkdown && q.statementMarkdown.length > 10, `Empty statement on ${q.id}`);
       assert(q.solution && q.solution.length > 5, `Empty solution on ${q.id}`);
@@ -270,9 +270,9 @@ async function main() {
     }
   });
 
-  check('All 94 MCQs have 4 options, valid answer A-D, and explanation', () => {
+  check('All 111 MCQs have 4 options, valid answer A-D, and explanation', () => {
     const mcqs = bank.questions.filter(q => q.type === 'MCQ');
-    assert.strictEqual(mcqs.length, 94);
+    assert.strictEqual(mcqs.length, 111);
     for (const q of mcqs) {
       assert(q.statementMarkdown && q.statementMarkdown.length > 5, `Empty statement on ${q.id}`);
       assert.strictEqual(q.options.length, 4, `Expected 4 options on ${q.id}`);
@@ -337,7 +337,7 @@ async function main() {
     const qById = new Map(bank.questions.map(q => [q.id, q]));
 
     // Run live Paiza.IO tests in 2 bounded parallel batches (4x faster than sequential!)
-    const batch1 = ['ete-pq12', 'ete-pq21', 'ete-pq34', 'ete-pq44'];
+    const batch1 = ['ete-pq12', 'ete-pq21', 'ete-pq34', 'ete-pq44', 'set3-q11', 'set6-q41'];
     await Promise.all(
       batch1.map(id => {
         const q = qById.get(id);
@@ -349,7 +349,7 @@ async function main() {
     );
 
     const batch2 = [
-      ...['dbsta-q01', 'q91', 'q108'].map(id => {
+      ...['dbsta-q01', 'q91', 'q108', 'set2-q10', 'set3-q10', 'set6-q35'].map(id => {
         const q = qById.get(id);
         return checkAsync(`Live MySQL 8.0 ACCEPTED on ${id} (${q.evalMode || 'query'})`, async () => {
           const res = await judgeSqlQuestion({ question: q, code: q.solution, runAll: true });
