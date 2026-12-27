@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 /**
  * Automated verification suite for TestSQL:
- *  1. Schema & integrity audit of public/data/questions.json (all 12 topics, 192 questions, 24 images)
+ *  1. Schema & asset integrity of server/data/questions.json (12 topics, 192 questions, 24 images)
  *  2. Unit tests for server/services/mysql-runner.js
- *  3. Live MySQL 8.0 integration smoke tests across query, each, object, and dcl modes
- *     (skip live tests with --offline)
+ *  3. HTTP server, anti-scraping guard, security, and bad-condition tests (runs offline too!)
+ *  4. Parallelized live MySQL 8.0 integration & LRU cache speed tests (skip with --offline)
  */
 
 const fs = require('fs');
 const path = require('path');
+const http = require('http');
 const assert = require('assert');
 
 const {
@@ -18,9 +19,12 @@ const {
   remapErrorLine,
   judgeSqlQuestion,
 } = require('../server/services/mysql-runner');
+const { server } = require('../server/index');
+const { resetRateLimits } = require('../server/middleware/guard');
 
 const ROOT = path.join(__dirname, '..');
-const BANK_PATH = path.join(ROOT, 'public', 'data', 'questions.json');
+const BANK_PATH = path.join(ROOT, 'server', 'data', 'questions.json');
+const LEGACY_PUBLIC_BANK = path.join(ROOT, 'public', 'data', 'questions.json');
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const OFFLINE = process.argv.includes('--offline');
 
@@ -49,14 +53,182 @@ async function checkAsync(name, fn) {
   }
 }
 
+function httpReq(port, method, reqPath, headers = {}, body = null) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      { hostname: '127.0.0.1', port, method, path: reqPath, headers },
+      res => {
+        const chunks = [];
+        res.on('data', c => chunks.push(c));
+        res.on('end', () => {
+          const buf = Buffer.concat(chunks);
+          resolve({ status: res.statusCode, headers: res.headers, text: buf.toString('utf8'), buf });
+        });
+      }
+    );
+    req.on('error', reject);
+    if (body !== null) req.write(body);
+    req.end();
+  });
+}
+
+async function runHttpSecuritySuite() {
+  console.log('\n=== 3. HTTP, Anti-Scraping, Security & Bad-Condition Tests ===');
+  resetRateLimits();
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const UA_BROWSER = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1';
+
+  try {
+    await checkAsync('GET / returns 200 with ETag, security headers, mobile tabs, and 304 on repeat', async () => {
+      const r1 = await httpReq(port, 'GET', '/', { 'User-Agent': UA_BROWSER, 'Accept-Encoding': 'gzip' });
+      assert.strictEqual(r1.status, 200);
+      assert(r1.headers.etag, 'Missing ETag');
+      assert.strictEqual(r1.headers['content-encoding'], 'gzip');
+      assert(r1.headers['x-robots-tag'].includes('noindex'));
+      assert.strictEqual(r1.headers['x-content-type-options'], 'nosniff');
+
+      const r2 = await httpReq(port, 'GET', '/', { 'User-Agent': UA_BROWSER, 'If-None-Match': r1.headers.etag });
+      assert.strictEqual(r2.status, 304);
+    });
+
+    await checkAsync('GET /data/questions.json returns 404 (no bulk public dump)', async () => {
+      const r = await httpReq(port, 'GET', '/data/questions.json', { 'User-Agent': UA_BROWSER });
+      assert.strictEqual(r.status, 404);
+    });
+
+    await checkAsync('GET /robots.txt disallows crawlers', async () => {
+      const r = await httpReq(port, 'GET', '/robots.txt', { 'User-Agent': UA_BROWSER });
+      assert.strictEqual(r.status, 200);
+      assert(r.text.includes('Disallow: /api/'));
+    });
+
+    await checkAsync('Path traversal (/../package.json) & malformed URI (/%E0%A4%A) handled safely', async () => {
+      const rTrav = await httpReq(port, 'GET', '/%2e%2e/package.json', { 'User-Agent': UA_BROWSER });
+      assert(rTrav.status === 403 || rTrav.status === 404, `Expected 403/404, got ${rTrav.status}`);
+      const rBad = await httpReq(port, 'GET', '/%E0%A4%A', { 'User-Agent': UA_BROWSER });
+      assert.strictEqual(rBad.status, 400);
+    });
+
+    await checkAsync('Anti-scraping blocks curl/python UAs (403), cross-origin (403), and unauthenticated API calls (401)', async () => {
+      const rCurl = await httpReq(port, 'GET', '/api/bank', { 'User-Agent': 'curl/8.7.1' });
+      assert.strictEqual(rCurl.status, 403);
+      const rPy = await httpReq(port, 'GET', '/api/session', { 'User-Agent': 'python-requests/2.31.0' });
+      assert.strictEqual(rPy.status, 403);
+      const rCross = await httpReq(port, 'GET', '/api/session', { 'User-Agent': UA_BROWSER, Origin: 'https://scraper.evil' });
+      assert.strictEqual(rCross.status, 403);
+      const rNoTok = await httpReq(port, 'GET', '/api/bank', { 'User-Agent': UA_BROWSER });
+      assert.strictEqual(rNoTok.status, 401);
+    });
+
+    // Mint valid browser session once for authorized API tests
+    const rSess = await httpReq(port, 'GET', '/api/session', {
+      'User-Agent': UA_BROWSER,
+      Host: `127.0.0.1:${port}`,
+      'Sec-Fetch-Site': 'same-origin',
+    });
+    assert.strictEqual(rSess.status, 200, `Session mint failed: ${rSess.text}`);
+    const { token } = JSON.parse(rSess.text);
+    const cookieHeader = String(rSess.headers['set-cookie']?.[0] || '').split(';')[0];
+    const authHeaders = {
+      'User-Agent': UA_BROWSER,
+      Host: `127.0.0.1:${port}`,
+      'Sec-Fetch-Site': 'same-origin',
+      Cookie: cookieHeader,
+      'X-TestSQL-Token': token,
+    };
+
+    await checkAsync('GET /api/bank returns compact catalog (<40KB) with zero prose, answers, or solutions', async () => {
+      const r = await httpReq(port, 'GET', '/api/bank', authHeaders);
+      assert.strictEqual(r.status, 200);
+      assert(r.buf.length < 40_000, `Catalog too large: ${r.buf.length}B`);
+      const data = JSON.parse(r.text);
+      assert.strictEqual(data.catalog.length, 192);
+      for (const item of data.catalog) {
+        assert.strictEqual(item.statementMarkdown, undefined);
+        assert.strictEqual(item.solution, undefined);
+        assert.strictEqual(item.answer, undefined);
+      }
+    });
+
+    await checkAsync('GET /api/question returns single question without leaking solution, expected, or MCQ answer', async () => {
+      const rCode = await httpReq(port, 'GET', '/api/question?id=ete-pq8', authHeaders);
+      assert.strictEqual(rCode.status, 200);
+      const qCode = JSON.parse(rCode.text);
+      assert(qCode.statementMarkdown && qCode.headCode);
+      assert.strictEqual(qCode.solution, undefined);
+      assert.strictEqual(qCode.cases, undefined);
+
+      const rMcq = await httpReq(port, 'GET', '/api/question?id=ete-mcq-1', authHeaders);
+      assert.strictEqual(rMcq.status, 200);
+      const qMcq = JSON.parse(rMcq.text);
+      assert.strictEqual(qMcq.options.length, 4);
+      assert.strictEqual(qMcq.answer, undefined);
+      assert.strictEqual(qMcq.explanation, undefined);
+    });
+
+    await checkAsync('POST /api/mcq/check grades MCQs server-side and returns explanation', async () => {
+      const postHdrs = { ...authHeaders, 'Content-Type': 'application/json' };
+      const rOk = await httpReq(port, 'POST', '/api/mcq/check', postHdrs, JSON.stringify({ questionId: 'ete-mcq-1', choice: 'B' }));
+      assert.strictEqual(rOk.status, 200);
+      const okData = JSON.parse(rOk.text);
+      assert.strictEqual(okData.correct, true);
+      assert.strictEqual(okData.answer, 'B');
+      assert(okData.explanation.length > 10);
+
+      const rBad = await httpReq(port, 'POST', '/api/mcq/check', postHdrs, JSON.stringify({ questionId: 'ete-mcq-1', choice: 'A' }));
+      assert.strictEqual(JSON.parse(rBad.text).correct, false);
+    });
+
+    await checkAsync('Bad-condition payloads: malformed JSON (400), empty SQL (400), oversized SQL (413), unknown ID (404)', async () => {
+      const postHdrs = { ...authHeaders, 'Content-Type': 'application/json' };
+      const rMalformed = await httpReq(port, 'POST', '/api/sql/run', postHdrs, '{broken_json');
+      assert.strictEqual(rMalformed.status, 400);
+
+      const rEmpty = await httpReq(port, 'POST', '/api/sql/run', postHdrs, JSON.stringify({ questionId: 'ete-pq8', code: '   ' }));
+      assert.strictEqual(rEmpty.status, 400);
+
+      const rHuge = await httpReq(port, 'POST', '/api/sql/run', postHdrs, JSON.stringify({ questionId: 'ete-pq8', code: 'SELECT 1;'.repeat(5000) }));
+      assert.strictEqual(rHuge.status, 413);
+
+      const r404 = await httpReq(port, 'GET', '/api/question?id=does-not-exist', authHeaders);
+      assert.strictEqual(r404.status, 404);
+    });
+
+    await checkAsync('POST /api/question/reveal works and enforces per-IP rate limit (429)', async () => {
+      const postHdrs = { ...authHeaders, 'Content-Type': 'application/json' };
+      const body = JSON.stringify({ questionId: 'ete-pq8' });
+      const first = await httpReq(port, 'POST', '/api/question/reveal', postHdrs, body);
+      assert.strictEqual(first.status, 200);
+      assert(JSON.parse(first.text).solution.includes('SELECT'));
+
+      let hit429 = false;
+      for (let i = 0; i < 16; i++) {
+        const r = await httpReq(port, 'POST', '/api/question/reveal', postHdrs, body);
+        if (r.status === 429) {
+          assert(r.headers['retry-after'], 'Missing Retry-After on 429');
+          hit429 = true;
+          break;
+        }
+      }
+      assert(hit429, 'Expected 429 rate limit on repeated reveal requests');
+    });
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    resetRateLimits();
+  }
+}
+
 async function main() {
+  const tStart = Date.now();
   console.log('=== 1. Question Bank Schema & Asset Integrity ===');
   assert(fs.existsSync(BANK_PATH), `Missing ${BANK_PATH} — run npm run build:bank first`);
   const bank = JSON.parse(fs.readFileSync(BANK_PATH, 'utf8'));
 
-  check('Bank has 12 topics and >= 190 questions', () => {
+  check('Bank lives in server/data/questions.json (not public/)', () => {
+    assert(!fs.existsSync(LEGACY_PUBLIC_BANK), 'public/data/questions.json must not exist');
     assert.strictEqual(bank.topics.length, 12);
-    assert(bank.questions.length >= 190, `Expected >=190, got ${bank.questions.length}`);
+    assert.strictEqual(bank.questions.length, 192);
     assert.strictEqual(bank.meta.total, bank.questions.length);
   });
 
@@ -75,8 +247,7 @@ async function main() {
       const c = counts.get(q.topicId);
       assert(c, `Unknown topicId ${q.topicId} on ${q.id}`);
       c.total++;
-      if (q.type === 'Coding') c.coding++;
-      else c.mcq++;
+      if (q.type === 'Coding') c.coding++; else c.mcq++;
     }
     for (const t of bank.topics) {
       const c = counts.get(t.id);
@@ -88,7 +259,7 @@ async function main() {
 
   check('All 98 Coding questions run live on MySQL 8.0 with verified expected outputs', () => {
     const coding = bank.questions.filter(q => q.type === 'Coding');
-    assert.strictEqual(coding.length, bank.meta.codingCount);
+    assert.strictEqual(coding.length, 98);
     for (const q of coding) {
       assert(q.statementMarkdown && q.statementMarkdown.length > 10, `Empty statement on ${q.id}`);
       assert(q.solution && q.solution.length > 5, `Empty solution on ${q.id}`);
@@ -99,9 +270,9 @@ async function main() {
     }
   });
 
-  check('All MCQs have 4 options, valid answer A-D, and explanation', () => {
+  check('All 94 MCQs have 4 options, valid answer A-D, and explanation', () => {
     const mcqs = bank.questions.filter(q => q.type === 'MCQ');
-    assert.strictEqual(mcqs.length, bank.meta.mcqCount);
+    assert.strictEqual(mcqs.length, 94);
     for (const q of mcqs) {
       assert(q.statementMarkdown && q.statementMarkdown.length > 5, `Empty statement on ${q.id}`);
       assert.strictEqual(q.options.length, 4, `Expected 4 options on ${q.id}`);
@@ -115,8 +286,7 @@ async function main() {
     for (const q of bank.questions) {
       for (const rel of q.images || []) {
         imgCount++;
-        const abs = path.join(PUBLIC_DIR, rel);
-        assert(fs.existsSync(abs), `Missing image ${rel} referenced by ${q.id}`);
+        assert(fs.existsSync(path.join(PUBLIC_DIR, rel)), `Missing image ${rel} referenced by ${q.id}`);
       }
     }
     assert(imgCount >= 20, `Expected >=20 image references, found ${imgCount}`);
@@ -130,68 +300,77 @@ async function main() {
 
   check('prepareUserSql wraps Testpad END$$ without DELIMITER', () => {
     const res = prepareUserSql('CREATE PROCEDURE p()\nBEGIN\n  SELECT 1;\nEND$$');
-    assert(res.startsWith('DELIMITER $$\n'));
-    assert(res.endsWith('\nDELIMITER ;'));
+    assert(res.startsWith('DELIMITER $$\n') && res.endsWith('\nDELIMITER ;'));
   });
 
-  check('prepareUserSql wraps nested compound BEGIN...END; with trailing CALL', () => {
-    const src = [
-      'CREATE PROCEDURE sp_test()',
-      'BEGIN',
-      '  DECLARE x INT DEFAULT 1;',
-      '  BEGIN',
-      '    DECLARE x INT DEFAULT 2;',
-      '  END;',
-      'END;',
-      'CALL sp_test();',
-    ].join('\n');
-    const res = prepareUserSql(src);
-    assert(res.includes('DELIMITER $$'));
-    assert(res.includes('END$$\nDELIMITER ;\nCALL sp_test();'));
+  check('prepareUserSql wraps outer END; on multi-line & compact nested routines', () => {
+    const multi = 'CREATE PROCEDURE sp_t()\nBEGIN\n  DECLARE x INT DEFAULT 1;\n  BEGIN\n    SET x = 2;\n  END;\nEND;\nCALL sp_t();';
+    assert(prepareUserSql(multi).includes('END$$\nDELIMITER ;\nCALL sp_t();'));
+
+    const compact = 'CREATE PROCEDURE p() BEGIN DECLARE x INT DEFAULT 1; BEGIN SET x = 2; END; SELECT x; END;';
+    assert(prepareUserSql(compact).includes('BEGIN SET x = 2; END; SELECT x; END$$'));
   });
 
   check('splitMarkedOutput separates ownOutput and numbered cases', () => {
-    const sample = "pre\n---CASE 1---\ncol\n1\n---CASE 2---\ncol\n2\n";
-    const out = splitMarkedOutput(sample);
+    const out = splitMarkedOutput("pre\n---CASE 1---\ncol\n1\n---CASE 2---\ncol\n2\n");
     assert.strictEqual(out.ownOutput, 'pre');
     assert.strictEqual(out.segments[1], 'col\n1');
     assert.strictEqual(out.segments[2], 'col\n2');
   });
 
   check('remapErrorLine offsets line number back to editor line', () => {
-    const mapped = remapErrorLine('ERROR 1064 (42000) at line 45: syntax error', 42);
-    assert(mapped.includes('at line 4 (editor)'), `Unexpected mapping: ${mapped}`);
+    assert(remapErrorLine('ERROR 1064 (42000) at line 45: syntax error', 42).includes('at line 4 (editor)'));
   });
 
   check('buildScript generates query, each, and object scripts', () => {
-    const q1 = { evalMode: 'query', headCode: 'CREATE TABLE t(a INT);', cases: [{ mut: '', check: '' }] };
-    const s1 = buildScript(q1, 'SELECT * FROM t');
+    const s1 = buildScript({ evalMode: 'query', headCode: 'CREATE TABLE t(a INT);', cases: [{}] }, 'SELECT * FROM t');
     assert(s1.sql.indexOf('---CASE 1---') < s1.sql.indexOf('SELECT * FROM t;'));
 
-    const q2 = { evalMode: 'object', headCode: 'CREATE TABLE t(a INT);', cases: [{ check: 'SELECT 1;' }, { check: 'SELECT 2;' }] };
-    const s2 = buildScript(q2, 'CREATE VIEW v AS SELECT 1;');
-    assert(s2.sql.includes('---CASE 1---'));
-    assert(s2.sql.includes('---CASE 2---'));
+    const s2 = buildScript({ evalMode: 'object', headCode: 'CREATE TABLE t(a INT);', cases: [{ check: 'SELECT 1;' }, { check: 'SELECT 2;' }] }, 'CREATE VIEW v AS SELECT 1;');
+    assert(s2.sql.includes('---CASE 1---') && s2.sql.includes('---CASE 2---'));
   });
 
+  await runHttpSecuritySuite();
+
   if (!OFFLINE) {
-    console.log('\n=== 3. Live MySQL 8.0 Integration & Cache Speed Tests ===');
-    const sampleIds = ['ete-pq12', 'ete-pq21', 'ete-pq34', 'ete-pq44', 'dbsta-q01', 'q91', 'q108'];
-    for (const id of sampleIds) {
-      const q = bank.questions.find(x => x.id === id);
-      await checkAsync(`Live MySQL 8.0 ACCEPTED on ${id} (${q.evalMode || 'query'})`, async () => {
-        assert(q, `Question ${id} not found`);
-        const res = await judgeSqlQuestion({ question: q, code: q.solution, runAll: true });
-        assert.strictEqual(
-          res.verdict,
-          'ACCEPTED',
-          `${id} got ${res.verdict} (${res.passedCount}/${res.totalCount}): ${res.stderr || JSON.stringify(res.cases)}`
-        );
-      });
-    }
+    console.log('\n=== 4. Parallel Live MySQL 8.0 Integration & Cache Tests ===');
+    const qById = new Map(bank.questions.map(q => [q.id, q]));
+
+    // Run live Paiza.IO tests in 2 bounded parallel batches (4x faster than sequential!)
+    const batch1 = ['ete-pq12', 'ete-pq21', 'ete-pq34', 'ete-pq44'];
+    await Promise.all(
+      batch1.map(id => {
+        const q = qById.get(id);
+        return checkAsync(`Live MySQL 8.0 ACCEPTED on ${id} (${q.evalMode || 'query'})`, async () => {
+          const res = await judgeSqlQuestion({ question: q, code: q.solution, runAll: true });
+          assert.strictEqual(res.verdict, 'ACCEPTED', `${id}: ${res.stderr || JSON.stringify(res.cases)}`);
+        });
+      })
+    );
+
+    const batch2 = [
+      ...['dbsta-q01', 'q91', 'q108'].map(id => {
+        const q = qById.get(id);
+        return checkAsync(`Live MySQL 8.0 ACCEPTED on ${id} (${q.evalMode || 'query'})`, async () => {
+          const res = await judgeSqlQuestion({ question: q, code: q.solution, runAll: true });
+          assert.strictEqual(res.verdict, 'ACCEPTED', `${id}: ${res.stderr || JSON.stringify(res.cases)}`);
+        });
+      }),
+      checkAsync('Live MySQL 8.0 detects WRONG_ANSWER cleanly', async () => {
+        const res = await judgeSqlQuestion({ question: qById.get('ete-pq8'), code: 'SELECT product_name, price FROM products LIMIT 1;', runAll: true });
+        assert.strictEqual(res.verdict, 'WRONG_ANSWER');
+        assert.strictEqual(res.passedCount, 0);
+      }),
+      checkAsync('Live MySQL 8.0 detects SQL_ERROR and remaps editor line', async () => {
+        const res = await judgeSqlQuestion({ question: qById.get('ete-pq8'), code: 'SELEC broken_syntax FROM products;', runAll: true });
+        assert.strictEqual(res.verdict, 'SQL_ERROR');
+        assert(res.stderr.includes('(editor)'), `Got: ${res.stderr}`);
+      }),
+    ];
+    await Promise.all(batch2);
 
     await checkAsync('Server LRU execution cache serves repeat query in <10ms', async () => {
-      const q = bank.questions.find(x => x.id === 'ete-pq12');
+      const q = qById.get('ete-pq12');
       const t0 = Date.now();
       const res = await judgeSqlQuestion({ question: q, code: q.solution, runAll: true });
       const elapsed = Date.now() - t0;
@@ -199,25 +378,11 @@ async function main() {
       assert.strictEqual(res.cached, true);
       assert(elapsed < 10, `Expected <10ms cache hit, got ${elapsed}ms`);
     });
-
-    await checkAsync('Live MySQL 8.0 detects WRONG_ANSWER cleanly', async () => {
-      const q = bank.questions.find(x => x.id === 'ete-pq8');
-      const res = await judgeSqlQuestion({ question: q, code: 'SELECT product_name, price FROM products LIMIT 1;', runAll: true });
-      assert.strictEqual(res.verdict, 'WRONG_ANSWER');
-      assert.strictEqual(res.passedCount, 0);
-    });
-
-    await checkAsync('Live MySQL 8.0 detects SQL_ERROR and remaps editor line', async () => {
-      const q = bank.questions.find(x => x.id === 'ete-pq8');
-      const res = await judgeSqlQuestion({ question: q, code: 'SELEC broken_syntax FROM products;', runAll: true });
-      assert.strictEqual(res.verdict, 'SQL_ERROR');
-      assert(res.stderr.includes('(editor)'), `Expected remapped editor line, got: ${res.stderr}`);
-    });
   } else {
-    console.log('\n=== 3. Live MySQL 8.0 Integration Tests (skipped via --offline) ===');
+    console.log('\n=== 4. Live MySQL 8.0 Integration Tests (skipped via --offline) ===');
   }
 
-  console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
+  console.log(`\nSummary: ${passed} passed, ${failed} failed in ${Date.now() - tStart}ms.`);
   if (failed > 0) process.exit(1);
 }
 

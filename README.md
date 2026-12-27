@@ -8,7 +8,8 @@
 
 ## Features
 
-- **Authentic Testpad Interface**: Clean coral-and-white light theme (with optional dark theme toggle), collapsible topic-wise bank dashboard, and a 3-column attempt workbench (numbered left sidebar, question pane with signature stepped divider & zoomable ER/schema diagrams, draggable vertical gutter, and SQL/MCQ pane).
+- **Responsive Mobile & Desktop Testpad UI**: Desktop 3-column workbench with draggable gutter, plus a dedicated **mobile tabbed workbench (`Problem` | `SQL Editor` / `Answer` | `Output`)**, card-based mobile topic lists, `100dvh` safe-area layout, and 16px touch inputs (zero iOS zoom).
+- **Anti-Scraping & Security Hardening**: Full question bank is stored server-side only (`server/data/questions.json`, never publicly served), `/api/bank` sends only a lightweight ~18 KB catalog (no prose/answers/solutions), MCQs grade server-side (`/api/mcq/check`), model solutions load on explicit rate-limited reveal (`/api/question/reveal`), and all API endpoints require HMAC-signed `HttpOnly; SameSite=Strict` session tokens + same-origin checks + per-IP rate limits + `robots.txt`.
 - **Real MySQL 8.0 Execution & Grading**: Runs your `SELECT`, `DDL/DML`, `VIEW`, `PROCEDURE`, `FUNCTION`, `TRIGGER`, `CURSOR`, exception handlers (`SIGNAL`/`GET DIAGNOSTICS`), and `TRANSACTION` scripts against live MySQL 8.0 (`api.paiza.io` or an optional local `mysql` binary) with tabular expected-vs-actual diffing and editor line-number error remapping.
 - **Testpad-Style SQL Editor**: Read-only syntax-highlighted `CREATE TABLE / INSERT` setup header (`editor-head`), editable line-numbered SQL area (`editor-main`) with live highlighting, word-grouped Undo/Redo, Tab indentation, and dynamic schema-aware autocomplete (keywords + parsed tables & columns).
 - **Zero Login — Pure Browser Storage**: Every SQL draft, MCQ selection, solved status, topic collapse state, theme preference, and session timer is automatically persisted in browser `localStorage` (`testsql-v1`), with one-click JSON Export/Import and Reset.
@@ -64,14 +65,17 @@ MYSQL_DATABASE=testsql_sandbox
 ## Scripts & Verification
 
 ```bash
-# Rebuild public/data/questions.json from tools/sources/ (verifies ETE solutions on MySQL 8.0)
+# Rebuild server/data/questions.json from tools/sources/ (verifies ETE solutions on MySQL 8.0)
 npm run build:bank
 
-# Run schema audit, runner unit tests, and live MySQL 8.0 integration smoke tests
-npm test
+# Fast offline schema, unit, security, anti-scraping, and HTTP API tests (~0.2s)
+npm run test:offline
 
-# Offline-only check (skips live MySQL 8.0 network calls)
-node tools/verify-dbms-bank.js --offline
+# Historical failure regression eval harness
+npm run eval
+
+# Full suite including parallel live MySQL 8.0 integration & LRU cache checks (~5-7s)
+npm test
 ```
 
 ---
