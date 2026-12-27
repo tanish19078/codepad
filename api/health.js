@@ -1,5 +1,2 @@
-const { getHealth } = require('../server/routes/api');
-module.exports = (req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.status(200).json(getHealth());
-};
+const { getHealth, sendJson } = require('../server/routes/api');
+module.exports = (req, res) => sendJson(res, 200, getHealth());

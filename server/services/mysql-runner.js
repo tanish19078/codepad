@@ -45,7 +45,13 @@ function prepareUserSql(rawCode) {
       const after = lines.slice(endIdx + 1).join('\n').trim();
       return `DELIMITER $$\n${before}\nEND$$\nDELIMITER ;${after ? '\n' + after : ''}`;
     }
-    return `DELIMITER $$\n${code.replace(/\bEND\s*;/i, 'END$$')}\nDELIMITER ;`;
+    const matches = [...code.matchAll(/\bEND\s*;/gi)];
+    if (matches.length) {
+      const m = matches[matches.length - 1];
+      const after = code.slice(m.index + m[0].length).trim();
+      return `DELIMITER $$\n${code.slice(0, m.index)}END$$\nDELIMITER ;${after ? '\n' + after : ''}`;
+    }
+    return `DELIMITER $$\n${code}\nDELIMITER ;`;
   }
 
   return code.endsWith(';') ? code : `${code};`;
@@ -129,6 +135,7 @@ async function runOnPaiza(sql) {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ source_code: sql, language: 'mysql', api_key: apiKey }),
+        signal: AbortSignal.timeout(12000),
       });
       if (!res.ok) throw new Error(`MySQL runner HTTP ${res.status}`);
       const created = await res.json();
@@ -140,7 +147,8 @@ async function runOnPaiza(sql) {
         await sleep(delay);
         delay = Math.min(420, Math.round(delay * 1.25));
         const detRes = await fetch(
-          `${PAIZA_BASE}/get_details?id=${encodeURIComponent(created.id)}&api_key=${encodeURIComponent(apiKey)}`
+          `${PAIZA_BASE}/get_details?id=${encodeURIComponent(created.id)}&api_key=${encodeURIComponent(apiKey)}`,
+          { signal: AbortSignal.timeout(10000) }
         );
         if (!detRes.ok) throw new Error(`Runner status HTTP ${detRes.status}`);
         const d = await detRes.json();
@@ -205,7 +213,7 @@ async function executeRawSql(sql) {
   const raw = (process.env.MYSQL_LOCAL_CMD || process.env.MYSQL_HOST)
     ? await runOnLocalMysql(sql)
     : await runOnPaiza(sql);
-  cacheSet(key, raw);
+  if ((raw.stdout?.length || 0) <= 65536) cacheSet(key, raw);
   return raw;
 }
 

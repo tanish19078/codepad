@@ -1,16 +1,12 @@
-const { handleSqlBody } = require('../../server/routes/api');
+const { applyGuard, parseVercelBody, handleSqlBody, sendJson } = require('../../server/routes/api');
 
 module.exports = async (req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  if (req.method === 'OPTIONS') return res.status(204).end();
-  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
+  if (!applyGuard(req, res, 'sql')) return;
   try {
-    const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
-    const out = await handleSqlBody(body, false);
-    return res.status(out.status).json(out.payload);
+    const out = await handleSqlBody(parseVercelBody(req), false);
+    return sendJson(res, out.status, out.payload);
   } catch (err) {
-    return res.status(500).json({ error: String(err.message || err) });
+    return sendJson(res, err.statusCode || 500, { error: String(err.message || err) });
   }
 };

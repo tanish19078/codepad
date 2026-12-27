@@ -7,7 +7,7 @@
  *   - Runs all runnable ETE reference solutions on real MySQL 8.0 (Paiza.IO / local MySQL)
  *     to capture verified tabular expected outputs (cached in tools/.cache/ete-expected.json)
  *   - Arranges everything cleanly by the 12 DBMS syllabus topics
- *   - Outputs public/data/questions.json
+ *   - Outputs server/data/questions.json (never publicly served from public/)
  *
  * Usage:
  *   node tools/build-dbms-bank.js           # uses cache for already-verified ETE solutions
@@ -31,7 +31,7 @@ const ETE_RAW_PATH = path.join(__dirname, 'sources', 'ete-set1-raw.json');
 const ST2_PATH = path.join(__dirname, 'sources', 'desktop-st2-bank.json');
 const CACHE_DIR = path.join(__dirname, '.cache');
 const CACHE_PATH = path.join(CACHE_DIR, 'ete-expected.json');
-const OUT_PATH = path.join(ROOT, 'public', 'data', 'questions.json');
+const OUT_PATH = path.join(ROOT, 'server', 'data', 'questions.json');
 
 const REFRESH = process.argv.includes('--refresh');
 

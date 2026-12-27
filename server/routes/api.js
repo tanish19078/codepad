@@ -1,11 +1,15 @@
 const fs = require('fs');
 const path = require('path');
 const { runCustomSql, judgeSqlQuestion } = require('../services/mysql-runner');
+const { mintSessionToken, guardSessionMint, guardApiRequest } = require('../middleware/guard');
 
-const BANK_PATH = path.join(__dirname, '..', '..', 'public', 'data', 'questions.json');
+const BANK_PATH = path.join(__dirname, '..', 'data', 'questions.json');
+const MAX_BODY_BYTES = 65_536;
+const MAX_SQL_CHARS = 32_768;
 
 let cachedBank = null;
 let cachedMap = new Map();
+let cachedCatalog = null;
 let cachedMtime = 0;
 
 function loadBank() {
@@ -13,7 +17,21 @@ function loadBank() {
     const { mtimeMs } = fs.statSync(BANK_PATH);
     if (!cachedBank || mtimeMs !== cachedMtime) {
       cachedBank = JSON.parse(fs.readFileSync(BANK_PATH, 'utf8'));
-      cachedMap = new Map((cachedBank.questions || []).map(q => [String(q.id), q]));
+      const qs = cachedBank.questions || [];
+      cachedMap = new Map(qs.map(q => [String(q.id), q]));
+      cachedCatalog = {
+        meta: cachedBank.meta,
+        topics: cachedBank.topics || [],
+        catalog: qs.map(q => ({
+          sr: q.sr,
+          id: q.id,
+          topicId: q.topicId,
+          subTopic: q.subTopic || undefined,
+          source: q.source,
+          title: q.title,
+          type: q.type,
+        })),
+      };
       cachedMtime = mtimeMs;
     }
     return cachedBank;
@@ -23,9 +41,14 @@ function loadBank() {
   }
 }
 
+function getCatalog() {
+  loadBank();
+  return cachedCatalog || { meta: { total: 0, codingCount: 0, mcqCount: 0 }, topics: [], catalog: [] };
+}
+
 function getQuestionById(id) {
   loadBank();
-  return cachedMap.get(String(id)) || null;
+  return cachedMap.get(String(id || '')) || null;
 }
 
 function getHealth() {
@@ -33,7 +56,7 @@ function getHealth() {
   return {
     status: 'ok',
     app: 'TestSQL',
-    version: '3.0.0',
+    version: '3.1.0',
     engine: process.env.MYSQL_LOCAL_CMD || process.env.MYSQL_HOST ? 'mysql-local' : 'mysql-8.0-paiza',
     totalQuestions: bank.questions?.length || 0,
     codingCount: bank.meta?.codingCount || 0,
@@ -41,18 +64,88 @@ function getHealth() {
   };
 }
 
+/**
+ * Sanitized single-question payload: NEVER leaks MCQ answer/explanation or Coding model solution/expected outputs.
+ */
+function getPublicQuestion(id) {
+  const q = getQuestionById(id);
+  if (!q) return null;
+  const base = {
+    sr: q.sr,
+    id: q.id,
+    topicId: q.topicId,
+    subTopic: q.subTopic || undefined,
+    source: q.source,
+    title: q.title,
+    type: q.type,
+    statementMarkdown: q.statementMarkdown,
+    images: q.images,
+  };
+  if (q.type === 'Coding') {
+    base.evalMode = q.evalMode || 'query';
+    base.headCode = q.headCode || '';
+    base.hint = q.hint || '';
+    base.caseCount = (q.cases || []).length;
+    base.caseLabels = (q.cases || []).map((c, i) => c.label || (i === 0 ? 'Sample Case 1' : `Test Case ${i + 1}`));
+  } else {
+    base.options = q.options || [];
+  }
+  return base;
+}
+
+function handleReveal(body) {
+  const q = getQuestionById(body?.questionId);
+  if (!q || q.type !== 'Coding') return { status: 404, payload: { error: 'Unknown coding question' } };
+  return {
+    status: 200,
+    payload: {
+      id: q.id,
+      solution: q.solution || '',
+      cases: (q.cases || []).map((c, i) => ({
+        label: c.label || (i === 0 ? 'Sample Case 1' : `Test Case ${i + 1}`),
+        check: c.check || '',
+        expected: c.expected || '',
+      })),
+    },
+  };
+}
+
+function handleMcqCheck(body) {
+  const q = getQuestionById(body?.questionId);
+  if (!q || q.type !== 'MCQ') return { status: 404, payload: { error: 'Unknown MCQ question' } };
+  const choice = String(body?.choice || '').trim().toUpperCase();
+  if (!['A', 'B', 'C', 'D'].includes(choice)) {
+    return { status: 400, payload: { error: 'Choice must be A, B, C, or D' } };
+  }
+  return {
+    status: 200,
+    payload: {
+      id: q.id,
+      choice,
+      correct: choice === q.answer,
+      answer: q.answer,
+      explanation: q.explanation || '',
+    },
+  };
+}
+
 async function handleSqlBody(body, runAll) {
   const code = typeof body?.code === 'string' ? body.code : '';
   if (!code.trim()) return { status: 400, payload: { error: 'Missing SQL code' } };
-
-  if (!runAll && body.custom) {
-    return { status: 200, payload: await runCustomSql({ headCode: body.headCode || '', code }) };
+  if (code.length > MAX_SQL_CHARS) {
+    return { status: 413, payload: { error: `SQL exceeds ${MAX_SQL_CHARS} character limit` } };
   }
 
-  const question = getQuestionById(body.questionId);
+  const question = getQuestionById(body?.questionId);
+  if (!runAll && body?.custom) {
+    // Always source schema from trusted server question when questionId is provided
+    const headCode = question ? (question.headCode || '') : String(body?.headCode || '').slice(0, MAX_SQL_CHARS);
+    return { status: 200, payload: await runCustomSql({ headCode, code }) };
+  }
+
   if (!question) {
     if (runAll) return { status: 404, payload: { error: 'Unknown questionId' } };
-    return { status: 200, payload: await runCustomSql({ headCode: body.headCode || '', code }) };
+    return { status: 200, payload: await runCustomSql({ headCode: String(body?.headCode || '').slice(0, MAX_SQL_CHARS), code }) };
   }
 
   return { status: 200, payload: await judgeSqlQuestion({ question, code, runAll }) };
@@ -63,30 +156,136 @@ function readJsonBody(req) {
     let raw = '';
     req.on('data', c => {
       raw += c;
-      if (raw.length > 2 * 1024 * 1024) { reject(new Error('Payload too large')); req.destroy(); }
+      if (raw.length > MAX_BODY_BYTES) {
+        const err = new Error('Payload too large');
+        err.statusCode = 413;
+        reject(err);
+        req.destroy();
+      }
     });
     req.on('end', () => {
       try { resolve(raw ? JSON.parse(raw.replace(/^\uFEFF/, '')) : {}); }
-      catch { reject(new Error('Invalid JSON body')); }
+      catch {
+        const err = new Error('Invalid JSON body');
+        err.statusCode = 400;
+        reject(err);
+      }
     });
     req.on('error', reject);
   });
 }
 
-const sendJson = (res, status, data) => {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+function sendJson(res, status, data, extraHeaders = {}) {
+  const headers = {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Robots-Tag': 'noindex, nofollow, noarchive',
+    ...extraHeaders,
+  };
+  if (typeof res.status === 'function' && typeof res.json === 'function') {
+    for (const [k, v] of Object.entries(headers)) res.setHeader(k, v);
+    return res.status(status).json(data);
+  }
+  res.writeHead(status, headers);
   res.end(JSON.stringify(data));
-};
+}
+
+function parseVercelBody(req) {
+  if (req.body === undefined || req.body === null) return {};
+  if (typeof req.body === 'string') {
+    if (req.body.length > MAX_BODY_BYTES) {
+      const err = new Error('Payload too large');
+      err.statusCode = 413;
+      throw err;
+    }
+    try { return req.body ? JSON.parse(req.body) : {}; }
+    catch {
+      const err = new Error('Invalid JSON body');
+      err.statusCode = 400;
+      throw err;
+    }
+  }
+  const serialized = JSON.stringify(req.body);
+  if (serialized.length > MAX_BODY_BYTES) {
+    const err = new Error('Payload too large');
+    err.statusCode = 413;
+    throw err;
+  }
+  return req.body;
+}
+
+function applyGuard(req, res, bucket) {
+  const g = bucket === 'session' ? guardSessionMint(req) : guardApiRequest(req, bucket);
+  if (!g.ok) {
+    const hdrs = g.retryAfter ? { 'Retry-After': String(g.retryAfter) } : {};
+    sendJson(res, g.status, { error: g.error }, hdrs);
+    return false;
+  }
+  return true;
+}
 
 async function handleApi(req, res) {
-  const urlPath = req.url.split('?')[0];
-  if (req.method === 'GET' && urlPath === '/api/health') return sendJson(res, 200, getHealth());
-  if (req.method === 'GET' && urlPath === '/api/questions') return sendJson(res, 200, loadBank());
-  if (req.method === 'POST' && (urlPath === '/api/sql/run' || urlPath === '/api/sql/submit')) {
-    const out = await handleSqlBody(await readJsonBody(req), urlPath === '/api/sql/submit');
+  const parsedUrl = new URL(req.url, 'http://localhost');
+  const urlPath = parsedUrl.pathname;
+
+  if (req.method === 'GET' && urlPath === '/api/health') {
+    return sendJson(res, 200, getHealth());
+  }
+
+  if (req.method === 'GET' && urlPath === '/api/session') {
+    if (!applyGuard(req, res, 'session')) return;
+    const { token, cookie } = mintSessionToken(req);
+    return sendJson(res, 200, { token }, { 'Set-Cookie': cookie });
+  }
+
+  if (req.method === 'GET' && urlPath === '/api/bank') {
+    if (!applyGuard(req, res, 'catalog')) return;
+    return sendJson(res, 200, getCatalog(), { 'Cache-Control': 'private, max-age=120' });
+  }
+
+  if (req.method === 'GET' && urlPath === '/api/question') {
+    if (!applyGuard(req, res, 'question')) return;
+    const id = parsedUrl.searchParams.get('id');
+    const q = getPublicQuestion(id);
+    if (!q) return sendJson(res, 404, { error: 'Question not found' });
+    return sendJson(res, 200, q, { 'Cache-Control': 'private, max-age=120' });
+  }
+
+  if (req.method === 'POST' && urlPath === '/api/question/reveal') {
+    if (!applyGuard(req, res, 'reveal')) return;
+    const body = await readJsonBody(req);
+    const out = handleReveal(body);
     return sendJson(res, out.status, out.payload);
   }
+
+  if (req.method === 'POST' && urlPath === '/api/mcq/check') {
+    if (!applyGuard(req, res, 'mcq')) return;
+    const body = await readJsonBody(req);
+    const out = handleMcqCheck(body);
+    return sendJson(res, out.status, out.payload);
+  }
+
+  if (req.method === 'POST' && (urlPath === '/api/sql/run' || urlPath === '/api/sql/submit')) {
+    if (!applyGuard(req, res, 'sql')) return;
+    const body = await readJsonBody(req);
+    const out = await handleSqlBody(body, urlPath === '/api/sql/submit');
+    return sendJson(res, out.status, out.payload);
+  }
+
   sendJson(res, 404, { error: 'Not found' });
 }
 
-module.exports = { handleApi, loadBank, getHealth, handleSqlBody };
+module.exports = {
+  handleApi,
+  loadBank,
+  getCatalog,
+  getHealth,
+  getPublicQuestion,
+  handleReveal,
+  handleMcqCheck,
+  handleSqlBody,
+  parseVercelBody,
+  applyGuard,
+  sendJson,
+  mintSessionToken,
+};
