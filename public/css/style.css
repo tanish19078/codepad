@@ -262,7 +262,9 @@ html[data-theme="dark"] .ptag.mcq { background: rgba(168,85,247,.16); color: #d8
 .tp-md table { width: 100%; border-collapse: collapse; margin: 10px 0 13px; font-size: 12.5px; display: block; overflow-x: auto; }
 .tp-md th, .tp-md td { border: 1px solid var(--border); padding: 6px 9px; text-align: left; }
 .tp-md th { background: var(--bg-sub); font-weight: 700; }
-.tp-md img { display: block; max-width: 100%; height: auto; margin: 12px 0; border: 1px solid var(--border); border-radius: var(--r); background: #fff; padding: 5px; cursor: zoom-in; }
+.tp-md img { display: block; max-width: 100%; height: auto; min-height: 72px; margin: 12px 0; border: 1px solid var(--border); border-radius: var(--r); background: linear-gradient(90deg, var(--bg-sub) 25%, var(--hover) 50%, var(--bg-sub) 75%) 0 0 / 200% 100%; padding: 5px; cursor: zoom-in; animation: imgShimmer 1.2s ease infinite; }
+.tp-md img.loaded { min-height: 0; background: #fff; animation: none; }
+@keyframes imgShimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
 
 .tp-assist { margin-top: 18px; display: flex; flex-direction: column; gap: 8px; }
 .assist-box { border: 1px solid var(--border); border-radius: var(--r); background: var(--bg-sub); }

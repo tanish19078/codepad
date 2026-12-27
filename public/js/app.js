@@ -16,6 +16,7 @@
     catMap: new Map(),
     detailCache: new Map(),
     revealCache: new Map(),
+    preloadedImgs: new Set(),
     filtered: [],
     queue: [],
     queueKey: '',
@@ -41,6 +42,16 @@
     if (/^images\/[A-Za-z0-9_./-]+\.(?:png|jpe?g|webp|svg)$/i.test(clean)) return clean;
     if (/^https:\/\/[^\s"'<>]+$/i.test(clean)) return clean;
     return '';
+  };
+  const preloadImgs = list => {
+    for (const raw of list || []) {
+      const url = safeImgUrl(raw);
+      if (!url || app.preloadedImgs.has(url)) continue;
+      app.preloadedImgs.add(url);
+      const im = new Image();
+      im.decoding = 'async';
+      im.src = url;
+    }
   };
   const fmtTime = sec => {
     const s = Math.max(0, sec | 0);
@@ -91,7 +102,7 @@
     const inl = t => esc(t)
       .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, a, u) => {
         const srcUrl = safeImgUrl(u);
-        return srcUrl ? `<img src="${srcUrl}" alt="${a || 'Diagram'}" loading="lazy" decoding="async" />` : '';
+        return srcUrl ? `<img src="${srcUrl}" alt="${a || 'Diagram'}" fetchpriority="high" decoding="async" />` : '';
       })
       .replace(/`([^`]+)`/g, '<code>$1</code>')
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
@@ -375,7 +386,15 @@
     $('mobConsoleDot').classList.add('hidden');
     setMobileTab('problem');
 
+    // Start downloading this question's diagrams in parallel BEFORE /api/question returns!
+    if (summary.imgs?.length) preloadImgs(summary.imgs);
+    // Warm up the next 2 questions' diagrams in queue for instant prev/next switching
     const idx = app.queue.findIndex(x => x.id === id);
+    for (let off = 1; off <= 2; off++) {
+      const nxt = app.queue[idx + off];
+      if (nxt?.imgs?.length) preloadImgs(nxt.imgs);
+    }
+
     $('navCounterText').textContent = `${idx + 1} / ${app.queue.length}`;
     $('prevQuestionBtn').disabled = idx <= 0;
     $('nextQuestionBtn').disabled = idx < 0 || idx >= app.queue.length - 1;
@@ -394,6 +413,10 @@
       app.cur = q;
 
       $('qStatement').innerHTML = q._html;
+      $('qStatement').querySelectorAll('img').forEach(img => {
+        if (img.complete && img.naturalWidth > 0) img.classList.add('loaded');
+        else img.addEventListener('load', () => img.classList.add('loaded'), { once: true });
+      });
       $('questionScroll').scrollTop = 0;
       $('hintDetails').open = false;
       $('solutionDetails').open = false;
@@ -798,6 +821,20 @@
 
     $('expandAllTopicsBtn').onclick = () => { app.collapsed.clear(); S.setCollapsedTopics(app.collapsed); renderDashboard(); };
     $('collapseAllTopicsBtn').onclick = () => { app.topics.forEach(t => app.collapsed.add(t.id)); S.setCollapsedTopics(app.collapsed); renderDashboard(); };
+
+    // Pre-warm diagram images on row hover/touch so opening a diagram question is instant
+    $('topicsContainer').addEventListener('pointerenter', e => {
+      const el = e.target.closest?.('[data-open]');
+      if (!el) return;
+      const item = app.catMap.get(el.dataset.open);
+      if (item?.imgs?.length) preloadImgs(item.imgs);
+    }, true);
+    $('topicsContainer').addEventListener('touchstart', e => {
+      const el = e.target.closest?.('[data-open]');
+      if (!el) return;
+      const item = app.catMap.get(el.dataset.open);
+      if (item?.imgs?.length) preloadImgs(item.imgs);
+    }, { passive: true });
 
     $('topicsContainer').onclick = e => {
       const openBtn = e.target.closest('[data-open]');

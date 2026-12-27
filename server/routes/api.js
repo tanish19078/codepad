@@ -30,6 +30,7 @@ function loadBank() {
           source: q.source,
           title: q.title,
           type: q.type,
+          imgs: q.images?.length ? q.images : undefined,
         })),
       };
       cachedMtime = mtimeMs;
