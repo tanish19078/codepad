@@ -2,9 +2,9 @@
 <html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow, noarchive" />
   <title>TestSQL — MySQL 8.0 &amp; DBMS Practice</title>
-  <link rel="preload" href="data/questions.json" as="fetch" crossorigin />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23f26a2e'/%3E%3Cstop offset='100%25' stop-color='%23cf4116'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='36' height='36' rx='9' fill='url(%23g)'/%3E%3Crect x='7' y='8' width='22' height='5.2' rx='2.2' fill='%23fff' fill-opacity='.95'/%3E%3Cpath d='M9 19l5.5 4.2L9 27.4' fill='none' stroke='%23fff' stroke-width='2.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cline x1='17.5' y1='26.8' x2='26.5' y2='26.8' stroke='%23fff' stroke-width='2.7' stroke-linecap='round'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="css/style.css" />
 </head>
@@ -56,7 +56,7 @@
 
       <div class="tp-pill" title="Saved automatically in your browser">
         <strong><span id="headerSolvedCount">0</span>/<span id="headerTotalCount">0</span></strong>
-        <span>solved</span>
+        <span class="pill-lbl">solved</span>
       </div>
 
       <div class="tp-menu-wrap">
@@ -75,6 +75,13 @@
       </div>
     </div>
   </header>
+
+  <!-- Mobile-only Topic Quick Bar -->
+  <div class="mob-topic-bar">
+    <select id="mobileTopicSelect" class="tp-topic-select mob-select" aria-label="Select DBMS topic">
+      <option value="all">All DBMS Topics</option>
+    </select>
+  </div>
 
   <!-- VIEW 1: Topic-Wise Bank Dashboard -->
   <main class="tp-dash" id="dashboardView">
@@ -99,29 +106,30 @@
     <section class="dash-filters">
       <label class="search-box">
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input type="search" id="searchInput" placeholder="Search topic, SQL concept, or question…" />
+        <input type="search" id="searchInput" placeholder="Search topic, SQL concept, or title…" />
       </label>
 
-      <div class="chip-grp" data-filter="type">
-        <button type="button" class="chip active" data-val="all">All</button>
-        <button type="button" class="chip" data-val="Coding">Coding</button>
-        <button type="button" class="chip" data-val="MCQ">MCQ</button>
-      </div>
-      <div class="chip-grp" data-filter="source">
-        <button type="button" class="chip active" data-val="all">All Sets</button>
-        <button type="button" class="chip" data-val="ETE">ETE</button>
-        <button type="button" class="chip" data-val="DBSTA">DBSTA</button>
-        <button type="button" class="chip" data-val="ST2">ST2</button>
-      </div>
-      <div class="chip-grp" data-filter="status">
-        <button type="button" class="chip active" data-val="all">Any</button>
-        <button type="button" class="chip" data-val="pending">Unsolved</button>
-        <button type="button" class="chip" data-val="solved">Solved</button>
-      </div>
-
-      <div class="dash-util">
-        <button type="button" class="link-btn" id="expandAllTopicsBtn">Expand all</button>
-        <button type="button" class="link-btn" id="collapseAllTopicsBtn">Collapse all</button>
+      <div class="filter-chips-row">
+        <div class="chip-grp" data-filter="type">
+          <button type="button" class="chip active" data-val="all">All</button>
+          <button type="button" class="chip" data-val="Coding">Coding</button>
+          <button type="button" class="chip" data-val="MCQ">MCQ</button>
+        </div>
+        <div class="chip-grp" data-filter="source">
+          <button type="button" class="chip active" data-val="all">All Sets</button>
+          <button type="button" class="chip" data-val="ETE">ETE</button>
+          <button type="button" class="chip" data-val="DBSTA">DBSTA</button>
+          <button type="button" class="chip" data-val="ST2">ST2</button>
+        </div>
+        <div class="chip-grp" data-filter="status">
+          <button type="button" class="chip active" data-val="all">Any</button>
+          <button type="button" class="chip" data-val="pending">Unsolved</button>
+          <button type="button" class="chip" data-val="solved">Solved</button>
+        </div>
+        <div class="dash-util">
+          <button type="button" class="link-btn" id="expandAllTopicsBtn">Expand all</button>
+          <button type="button" class="link-btn" id="collapseAllTopicsBtn">Collapse all</button>
+        </div>
       </div>
     </section>
 
@@ -129,13 +137,20 @@
     <section class="topics-wrap" id="topicsContainer"><div class="empty-msg">Loading DBMS bank…</div></section>
   </main>
 
-  <!-- VIEW 2: 3-Column Testpad Workbench -->
-  <main class="tp-wb hidden" id="workbenchView">
+  <!-- VIEW 2: 3-Column Desktop / Tabbed Mobile Testpad Workbench -->
+  <main class="tp-wb hidden" id="workbenchView" data-mtab="problem">
     <aside class="tp-side" id="questionSidebar">
       <div class="tp-side-head" id="sidebarSectionLabel">Sec-A</div>
       <div class="tp-side-list" id="sidebarList"></div>
       <button type="button" class="tp-side-toggle" id="sidebarToggleBtn" title="Toggle sidebar"><span id="sidebarToggleGlyph">&lsaquo;</span></button>
     </aside>
+
+    <!-- Mobile-Only Workbench Pane Switcher -->
+    <nav class="mob-wb-tabs" id="mobileWbTabs" aria-label="Workbench view">
+      <button type="button" class="mob-tab active" data-mtab="problem">Problem</button>
+      <button type="button" class="mob-tab" data-mtab="work" id="mobWorkTabBtn">SQL Editor</button>
+      <button type="button" class="mob-tab" data-mtab="console" id="mobConsoleTabBtn">Output <i class="mob-dot hidden" id="mobConsoleDot"></i></button>
+    </nav>
 
     <section class="tp-qpane" id="questionPane">
       <div class="tp-qscroll" id="questionScroll">
@@ -162,16 +177,17 @@
                 <button type="button" class="mini-btn" id="copySolutionBtn">Copy SQL</button>
                 <button type="button" class="mini-btn accent" id="loadSolutionBtn">Load into Editor</button>
               </div>
-              <pre class="sol-pre"><code id="qSolutionCode"></code></pre>
+              <pre class="sol-pre"><code id="qSolutionCode">Click to reveal model solution…</code></pre>
             </div>
           </details>
         </div>
       </div>
 
       <footer class="tp-qfoot">
-        <button type="button" class="nav-btn" id="prevQuestionBtn"><i>&#9664;</i> previous</button>
+        <button type="button" class="nav-btn" id="prevQuestionBtn"><i>&#9664;</i> <span>prev</span></button>
         <span class="nav-pos" id="navCounterText">1 / 192</span>
-        <button type="button" class="nav-btn" id="nextQuestionBtn">next <i>&#9654;</i></button>
+        <button type="button" class="mini-btn accent mob-solve-cta" id="mobJumpWorkBtn">Solve &rarr;</button>
+        <button type="button" class="nav-btn" id="nextQuestionBtn"><span>next</span> <i>&#9654;</i></button>
       </footer>
     </section>
 
@@ -188,7 +204,7 @@
         </div>
         <div class="ed-bar-r">
           <span class="kbd-hint"><kbd>Ctrl</kbd>+<kbd>↵</kbd> Run &middot; <kbd>Ctrl</kbd>+<kbd>⇧</kbd>+<kbd>↵</kbd> Submit</span>
-          <button type="button" class="tp-mini-icon" id="fullscreenEditorBtn" title="Focus editor">&#x26F6;</button>
+          <button type="button" class="tp-mini-icon desk-only" id="fullscreenEditorBtn" title="Focus editor">&#x26F6;</button>
         </div>
       </div>
 
@@ -213,7 +229,7 @@
           <div class="con-meta">
             <span class="verdict hidden" id="consoleVerdict"></span>
             <span class="con-ms" id="consoleRuntime"></span>
-            <button type="button" class="tp-mini-icon" id="consoleCloseBtn" title="Hide console">&times;</button>
+            <button type="button" class="tp-mini-icon desk-only" id="consoleCloseBtn" title="Hide console">&times;</button>
           </div>
         </div>
         <div class="con-body">
@@ -230,7 +246,7 @@
 
       <footer class="tp-actions">
         <div class="act-l">
-          <button type="button" class="con-toggle" id="consoleToggleBtn">Console <span id="consoleToggleArrow">&#9650;</span></button>
+          <button type="button" class="con-toggle desk-only" id="consoleToggleBtn">Console <span id="consoleToggleArrow">&#9650;</span></button>
           <label class="custom-chk"><input type="checkbox" id="customModeCheckbox" /><span>scratchpad</span></label>
         </div>
         <div class="act-r">

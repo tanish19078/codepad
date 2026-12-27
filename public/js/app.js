@@ -1,33 +1,47 @@
 /**
- * TestSQL App Controller — Fast, Delegated, Cache-First MySQL 8.0 Workbench
+ * TestSQL App Controller — Responsive Mobile + Desktop Workbench,
+ * Guarded Split-API Client (no bulk dump), Server-Side MCQ Grading & Live MySQL 8.0.
  */
 (function () {
   const S = window.TestSQLStorage;
   const $ = id => document.getElementById(id);
   const SRC_LABEL = { ETE: 'ETE Set 1', DBSTA: 'DBSTA Lab', ST2: 'ST2' };
+  const isMobile = () => window.matchMedia('(max-width: 820px)').matches;
 
   const app = {
-    bank: null,
+    meta: null,
     topics: [],
     topicMap: new Map(),
-    questions: [],
-    qMap: new Map(),
+    catalog: [],
+    catMap: new Map(),
+    detailCache: new Map(),
+    revealCache: new Map(),
     filtered: [],
     queue: [],
+    queueKey: '',
     cur: null,
     view: 'dashboard',
+    mtab: 'problem',
     filters: { topic: 'all', type: 'all', source: 'all', status: 'all', search: '' },
     collapsed: S.getCollapsedTopics(),
     editor: null,
     running: false,
     runCache: new Map(),
+    sessionToken: '',
     timerSec: S.getTimerSeconds(),
     timerPaused: false,
     toastId: 0,
     headCollapsed: false,
+    loadSeq: 0,
   };
 
   const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const safeImgUrl = url => {
+    const clean = String(url || '').trim();
+    if (/^images\/[A-Za-z0-9_./-]+\.(?:png|jpe?g|webp|svg)$/i.test(clean)) return clean;
+    if (/^https:\/\/[^\s"'<>]+$/i.test(clean)) return clean;
+    return '';
+  };
   const fmtTime = sec => {
     const s = Math.max(0, sec | 0);
     return [s / 3600, (s % 3600) / 60, s % 60].map(v => String(v | 0).padStart(2, '0')).join(':');
@@ -40,7 +54,31 @@
     app.toastId = setTimeout(() => el.classList.add('hidden'), 2200);
   };
 
-  /* -------------------- Cached Markdown & TSV Renderers -------------------- */
+  /* -------------------- Signed Guarded API Client -------------------- */
+
+  async function ensureSession(force = false) {
+    if (app.sessionToken && !force) return app.sessionToken;
+    const r = await fetch('/api/session', { credentials: 'same-origin' });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.token) throw new Error(d.error || 'Could not start session');
+    app.sessionToken = d.token;
+    return app.sessionToken;
+  }
+
+  async function apiFetch(url, opts = {}, retried = false) {
+    await ensureSession(false);
+    const headers = { 'X-TestSQL-Token': app.sessionToken, ...(opts.headers || {}) };
+    const r = await fetch(url, { credentials: 'same-origin', ...opts, headers });
+    if (r.status === 401 && !retried) {
+      await ensureSession(true);
+      return apiFetch(url, opts, true);
+    }
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || `Request failed (${r.status})`);
+    return data;
+  }
+
+  /* -------------------- Safe Markdown & TSV Renderers -------------------- */
 
   function renderMd(md) {
     const blocks = [];
@@ -51,7 +89,10 @@
     });
 
     const inl = t => esc(t)
-      .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, a, u) => `<img src="${u.replace(/"/g, '')}" alt="${a || 'Diagram'}" loading="lazy" decoding="async" />`)
+      .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, a, u) => {
+        const srcUrl = safeImgUrl(u);
+        return srcUrl ? `<img src="${srcUrl}" alt="${a || 'Diagram'}" loading="lazy" decoding="async" />` : '';
+      })
       .replace(/`([^`]+)`/g, '<code>$1</code>')
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
       .replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, '$1<em>$2</em>');
@@ -119,10 +160,10 @@
   /* -------------------- Progress & Stats -------------------- */
 
   function updateStats() {
-    const c = S.getCounts(app.questions);
-    const total = app.questions.length;
-    const codingTotal = app.bank?.meta?.codingCount || 0;
-    const mcqTotal = app.bank?.meta?.mcqCount || 0;
+    const c = S.getCounts(app.catalog);
+    const total = app.catalog.length;
+    const codingTotal = app.meta?.codingCount || 0;
+    const mcqTotal = app.meta?.mcqCount || 0;
     const pct = total ? Math.round((c.solved / total) * 100) : 0;
 
     $('headerSolvedCount').textContent = c.solved;
@@ -136,12 +177,11 @@
     $('statMcqSolved').textContent = c.mcqSolved;
     $('statMcqTotal').textContent = `of ${mcqTotal} theory MCQs`;
 
-    // Human contextual greeting & CTA
-    const lastQ = app.qMap.get(S.getLastQuestionId());
+    const lastQ = app.catMap.get(S.getLastQuestionId());
     if (c.solved > 0 || lastQ) {
       $('heroSubtext').textContent = c.solved
-        ? `You've solved ${c.solved} of ${total} (${pct}%). Pick up right where you left off or jump into any topic.`
-        : `Welcome back — continue practicing with real MySQL 8.0 and instant browser saves.`;
+        ? `You've solved ${c.solved} of ${total} (${pct}%). Pick up where you left off or jump into any topic.`
+        : 'Welcome back — continue practicing with live MySQL 8.0 and instant browser saves.';
       $('continuePracticeBtn').textContent = lastQ ? `Continue · ${lastQ.title.split(':')[0]}` : 'Continue Practice';
     } else {
       $('heroSubtext').textContent = 'Pick a topic below and write real MySQL 8.0 — every draft and verdict saves right in your browser.';
@@ -154,7 +194,7 @@
   function applyFilters() {
     const { topic, type, source, status, search } = app.filters;
     const q = search.trim().toLowerCase();
-    app.filtered = app.questions.filter(item => {
+    app.filtered = app.catalog.filter(item => {
       if (topic !== 'all' && item.topicId !== topic) return false;
       if (type !== 'all' && item.type !== type) return false;
       if (source !== 'all' && item.source !== source) return false;
@@ -190,9 +230,9 @@
 
     const wrap = $('topicsContainer');
     const shown = app.filtered.length;
-    $('filterResultSummary').textContent = shown === app.questions.length
+    $('filterResultSummary').textContent = shown === app.catalog.length
       ? `${shown} questions across ${app.topics.length} DBMS topics`
-      : `Showing ${shown} of ${app.questions.length} matching questions`;
+      : `Showing ${shown} of ${app.catalog.length} matching questions`;
 
     if (!shown) {
       wrap.innerHTML = '<div class="empty-msg">No matching questions — try clearing your search or switching filters.</div>';
@@ -234,14 +274,24 @@
     }).join('');
   }
 
-  /* -------------------- Workbench & Navigation -------------------- */
+  /* -------------------- Workbench, Mobile Tabs & O(1) Sidebar -------------------- */
 
   const sectionLabel = () => {
     const t = app.topicMap.get(app.filters.topic);
     return t ? `T-${String(t.order).padStart(2, '0')}` : 'Sec-A';
   };
 
-  function setView(name) {
+  function setMobileTab(tab) {
+    app.mtab = tab;
+    $('workbenchView').dataset.mtab = tab;
+    document.querySelectorAll('.mob-tab').forEach(b => b.classList.toggle('active', b.dataset.mtab === tab));
+    if (tab === 'console') {
+      $('consoleDrawer').classList.remove('hidden');
+      $('mobConsoleDot').classList.add('hidden');
+    }
+  }
+
+  function setView(name, pushHash = true) {
     app.view = name;
     const isDash = name === 'dashboard';
     $('dashboardView').classList.toggle('hidden', !isDash);
@@ -250,71 +300,120 @@
     $('navWorkbenchBtn').classList.toggle('active', !isDash);
     if (isDash) {
       renderDashboard();
-      if (location.hash !== '#dashboard') history.replaceState(null, '', '#dashboard');
-    } else if (!app.cur && app.questions.length) {
-      const target = app.qMap.get(S.getLastQuestionId()) || app.questions[0];
-      openQuestion(target.id, app.filtered.length ? app.filtered : app.questions, sectionLabel());
+      if (pushHash && location.hash !== '#dashboard') history.pushState(null, '', '#dashboard');
+    } else if (!app.cur && app.catalog.length) {
+      const target = app.catMap.get(S.getLastQuestionId()) || app.catalog[0];
+      openQuestion(target.id, app.filtered.length ? app.filtered : app.catalog, sectionLabel());
     }
   }
 
-  function renderSidebar() {
+  function syncSidebar(forceRebuild = false) {
+    const listEl = $('sidebarList');
     const curId = app.cur?.id;
-    $('sidebarList').innerHTML = app.queue.map((q, i) => {
-      const st = S.getStatus(q.id);
-      const cls = ['side-btn', st === 'solved' ? 'solved' : st === 'attempted' ? 'attempted' : '', q.id === curId ? 'active' : ''].filter(Boolean).join(' ');
-      return `<button type="button" class="${cls}" data-qid="${esc(q.id)}" title="${esc(q.title)}">${i + 1}</button>`;
-    }).join('');
-    $('sidebarList').querySelector('.active')?.scrollIntoView({ block: 'nearest' });
+    const nextKey = app.queue.map(q => q.id).join(',');
+
+    if (forceRebuild || app.queueKey !== nextKey) {
+      app.queueKey = nextKey;
+      listEl.innerHTML = app.queue.map((q, i) => {
+        const st = S.getStatus(q.id);
+        const cls = ['side-btn', st === 'solved' ? 'solved' : st === 'attempted' ? 'attempted' : '', q.id === curId ? 'active' : ''].filter(Boolean).join(' ');
+        return `<button type="button" class="${cls}" data-qid="${esc(q.id)}" title="${esc(q.title)}">${i + 1}</button>`;
+      }).join('');
+    } else {
+      // O(1)-style surgical class update without rebuilding 192 DOM nodes
+      listEl.querySelector('.side-btn.active')?.classList.remove('active');
+      if (curId) {
+        const btn = listEl.querySelector(`.side-btn[data-qid="${CSS.escape(curId)}"]`);
+        if (btn) {
+          const st = S.getStatus(curId);
+          btn.classList.toggle('solved', st === 'solved');
+          btn.classList.toggle('attempted', st === 'attempted');
+          btn.classList.add('active');
+        }
+      }
+    }
+    listEl.querySelector('.side-btn.active')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   }
 
-  function openQuestion(id, queue, secLbl) {
-    const q = app.qMap.get(id);
-    if (!q) return;
+  async function loadQuestionDetail(id) {
+    if (app.detailCache.has(id)) return app.detailCache.get(id);
+    const detail = await apiFetch(`/api/question?id=${encodeURIComponent(id)}`);
+    detail._html = renderMd(detail.statementMarkdown);
+    app.detailCache.set(id, detail);
+    return detail;
+  }
+
+  async function openQuestion(id, queue, secLbl, pushHash = true) {
+    const summary = app.catMap.get(id);
+    if (!summary) return;
     S.flush();
 
     if (queue?.length) app.queue = queue;
-    else if (!app.queue.some(x => x.id === id)) app.queue = app.questions;
+    else if (!app.queue.some(x => x.id === id)) app.queue = app.catalog;
     if (secLbl) $('sidebarSectionLabel').textContent = secLbl;
 
-    app.cur = q;
-    S.setLastQuestionId(q.id);
-    if (app.view !== 'workbench') setView('workbench');
-    history.replaceState(null, '', `#q=${encodeURIComponent(q.id)}`);
-
-    const topic = app.topicMap.get(q.topicId);
-    $('qTypeBadge').textContent = q.type === 'Coding' ? 'CODING' : 'MCQ';
-    $('qSourceBadge').textContent = SRC_LABEL[q.source] || q.source;
-    $('qTopicBadge').textContent = topic ? topic.shortTitle : q.topicId;
-    $('qTitle').textContent = q.title;
-    $('qSubTopic').textContent = q.subTopic ? `Focus: ${q.subTopic}` : '';
-    $('qStatusBadge').classList.toggle('hidden', S.getStatus(q.id) !== 'solved');
-
-    if (!q._html) q._html = renderMd(q.statementMarkdown);
-    $('qStatement').innerHTML = q._html;
-    $('questionScroll').scrollTop = 0;
-
-    $('hintDetails').open = false;
-    $('solutionDetails').open = false;
-
-    if (q.type === 'Coding') {
-      $('hintDetails').classList.toggle('hidden', !q.hint);
-      if (q.hint) $('qHintBody').innerHTML = renderMd(q.hint);
-      $('solutionDetails').classList.toggle('hidden', !q.solution);
-      if (q.solution) $('qSolutionCode').innerHTML = window.highlightSql(q.solution);
-      renderCoding(q);
-    } else {
-      $('hintDetails').classList.add('hidden');
-      $('solutionDetails').classList.add('hidden');
-      renderMcq(q);
+    app.cur = summary;
+    S.setLastQuestionId(id);
+    if (app.view !== 'workbench') setView('workbench', false);
+    if (pushHash && location.hash !== `#q=${encodeURIComponent(id)}`) {
+      history.pushState(null, '', `#q=${encodeURIComponent(id)}`);
     }
 
-    const idx = app.queue.findIndex(x => x.id === q.id);
+    const topic = app.topicMap.get(summary.topicId);
+    const isCoding = summary.type === 'Coding';
+    $('qTypeBadge').textContent = isCoding ? 'CODING' : 'MCQ';
+    $('qSourceBadge').textContent = SRC_LABEL[summary.source] || summary.source;
+    $('qTopicBadge').textContent = topic ? topic.shortTitle : summary.topicId;
+    $('qTitle').textContent = summary.title;
+    $('qSubTopic').textContent = summary.subTopic ? `Focus: ${summary.subTopic}` : '';
+    $('qStatusBadge').classList.toggle('hidden', S.getStatus(id) !== 'solved');
+
+    // Update mobile tabs cleanly per question type
+    $('mobWorkTabBtn').textContent = isCoding ? 'SQL Editor' : 'Answer';
+    $('mobJumpWorkBtn').textContent = isCoding ? 'Write SQL →' : 'Answer →';
+    $('mobConsoleTabBtn').classList.toggle('hidden', !isCoding);
+    $('mobConsoleDot').classList.add('hidden');
+    setMobileTab('problem');
+
+    const idx = app.queue.findIndex(x => x.id === id);
     $('navCounterText').textContent = `${idx + 1} / ${app.queue.length}`;
     $('prevQuestionBtn').disabled = idx <= 0;
     $('nextQuestionBtn').disabled = idx < 0 || idx >= app.queue.length - 1;
-
-    renderSidebar();
+    syncSidebar();
     updateStats();
+
+    // Instant cached detail or fast single-question fetch
+    const seq = ++app.loadSeq;
+    if (!app.detailCache.has(id)) {
+      $('qStatement').innerHTML = '<div class="empty-msg">Loading question…</div>';
+    }
+
+    try {
+      const q = await loadQuestionDetail(id);
+      if (seq !== app.loadSeq) return;
+      app.cur = q;
+
+      $('qStatement').innerHTML = q._html;
+      $('questionScroll').scrollTop = 0;
+      $('hintDetails').open = false;
+      $('solutionDetails').open = false;
+
+      if (q.type === 'Coding') {
+        $('hintDetails').classList.toggle('hidden', !q.hint);
+        if (q.hint) $('qHintBody').innerHTML = renderMd(q.hint);
+        $('solutionDetails').classList.remove('hidden');
+        const rev = app.revealCache.get(q.id);
+        $('qSolutionCode').innerHTML = rev ? window.highlightSql(rev.solution) : 'Expand to load model MySQL solution…';
+        renderCoding(q);
+      } else {
+        $('hintDetails').classList.add('hidden');
+        $('solutionDetails').classList.add('hidden');
+        renderMcq(q);
+      }
+    } catch (err) {
+      if (seq !== app.loadSeq) return;
+      $('qStatement').innerHTML = `<div class="banner err">${esc(err.message)}</div>`;
+    }
   }
 
   function hasNext() {
@@ -330,12 +429,12 @@
     if (target) openQuestion(target.id, app.queue);
   }
 
-  /* -------------------- Coding Workbench -------------------- */
+  /* -------------------- Coding Workbench & On-Demand Reveal -------------------- */
 
   function renderCoding(q) {
     $('codingPane').classList.remove('hidden');
     $('mcqPane').classList.add('hidden');
-    const nCases = (q.cases || []).length;
+    const nCases = q.caseCount || 1;
     $('evalModeChip').textContent = `${nCases} Case${nCases === 1 ? '' : 's'}`;
 
     const head = (q.headCode || '').trim();
@@ -345,18 +444,18 @@
       $('editorHeadCode').innerHTML = window.highlightSql(head);
       const lines = head.split('\n').length;
       $('headSummaryLabel').textContent = `Pre-loaded Schema${tableCount ? ` · ${tableCount} table${tableCount > 1 ? 's' : ''}` : ''} · ${lines} lines`;
-      setHeadCollapsed(false);
+      // Collapse schema by default on phones so the SQL editor gets full immediate height
+      setHeadCollapsed(isMobile());
     } else {
       $('editorHeadBox').classList.add('hidden');
     }
 
     app.editor.setValue(S.getDraft(q.id));
 
-    $('consoleExpectedPanel').innerHTML = (q.cases || []).map((c, i) => `
-      <div class="case-card">
-        <div class="case-top"><span>Case ${i + 1}: ${esc(c.label || 'Sample Case')}</span></div>
-        <div style="padding:9px">${c.check ? `<pre class="sol-pre" style="margin-bottom:8px">${window.highlightSql(c.check)}</pre>` : ''}${renderTsv(c.expected)}</div>
-      </div>`).join('') || '<div class="empty-msg">No expected output listed.</div>';
+    const rev = app.revealCache.get(q.id);
+    $('consoleExpectedPanel').innerHTML = rev
+      ? renderRevealedCases(rev.cases)
+      : '<div class="empty-msg"><button type="button" class="mini-btn accent" data-reveal-exp="1">Reveal Expected Output</button></div>';
 
     const prev = S.getLastVerdict(q.id);
     const v = $('consoleVerdict');
@@ -372,6 +471,25 @@
     $('customModeCheckbox').checked = false;
   }
 
+  function renderRevealedCases(cases) {
+    return (cases || []).map((c, i) => `
+      <div class="case-card">
+        <div class="case-top"><span>Case ${i + 1}: ${esc(c.label || 'Sample Case')}</span></div>
+        <div style="padding:9px">${c.check ? `<pre class="sol-pre" style="margin-bottom:8px">${window.highlightSql(c.check)}</pre>` : ''}${renderTsv(c.expected)}</div>
+      </div>`).join('') || '<div class="empty-msg">No expected output listed.</div>';
+  }
+
+  async function ensureReveal(questionId) {
+    if (app.revealCache.has(questionId)) return app.revealCache.get(questionId);
+    const data = await apiFetch('/api/question/reveal', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ questionId }),
+    });
+    app.revealCache.set(questionId, data);
+    return data;
+  }
+
   function setHeadCollapsed(c) {
     app.headCollapsed = c;
     $('editorHeadBox').classList.toggle('collapsed', c);
@@ -382,6 +500,7 @@
   function showConsole(tab) {
     $('consoleDrawer').classList.remove('hidden');
     $('consoleToggleArrow').innerHTML = '&#9660;';
+    if (isMobile()) setMobileTab('console');
     if (tab) {
       document.querySelectorAll('.con-tab').forEach(b => b.classList.toggle('active', b.dataset.ctab === tab));
       $('consoleResultsPanel').classList.toggle('hidden', tab !== 'results');
@@ -406,8 +525,7 @@
       return;
     }
 
-    // Instant client-side cache hit (e.g. clicking Submit right after Run on single-case queries -> 0ms!)
-    const singleCase = (q.cases || []).length <= 1;
+    const singleCase = (q.caseCount || 1) <= 1;
     const cacheKey = `${q.id}::${singleCase ? 'all' : (isSubmit ? 'all' : '1')}::${code.trim()}`;
     if (app.runCache.has(cacheKey)) {
       showConsole('results');
@@ -424,13 +542,11 @@
     $('consoleResultsPanel').innerHTML = '<div class="empty-msg">Executing against live MySQL 8.0…</div>';
 
     try {
-      const r = await fetch(isSubmit ? '/api/sql/submit' : '/api/sql/run', {
+      const data = await apiFetch(isSubmit ? '/api/sql/submit' : '/api/sql/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ questionId: q.id, code, headCode: q.headCode || '' }),
+        body: JSON.stringify({ questionId: q.id, code }),
       });
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
       app.runCache.set(cacheKey, data);
       if (app.runCache.size > 80) app.runCache.delete(app.runCache.keys().next().value);
       renderResult(q, data, isSubmit);
@@ -451,13 +567,14 @@
     v.textContent = `${res.verdict.replace(/_/g, ' ')} (${res.passedCount || 0}/${res.totalCount || 0})`;
     v.className = 'verdict ' + (ok ? 'ok' : 'bad');
     $('consoleRuntime').textContent = res.cached
-      ? 'MySQL 8.0 · instant (cached)'
+      ? 'MySQL 8.0 · instant'
       : `MySQL 8.0${res.timeMs ? ` · ${res.timeMs} ms` : ''}`;
 
-    const shouldSolve = ok && (isSubmit || (q.cases || []).length <= 1);
+    const shouldSolve = ok && (isSubmit || (q.caseCount || 1) <= 1);
     S.markStatus(q.id, shouldSolve ? 'solved' : 'attempted', { verdict: res.verdict, passedCount: res.passedCount, totalCount: res.totalCount });
     $('qStatusBadge').classList.toggle('hidden', S.getStatus(q.id) !== 'solved');
-    renderSidebar();
+    $('mobConsoleDot').classList.toggle('ok', ok);
+    syncSidebar();
     updateStats();
 
     let html = '';
@@ -487,13 +604,11 @@
     $('runCustomSqlBtn').disabled = true;
     $('customSqlOutput').innerHTML = '<div class="empty-msg">Running on MySQL 8.0…</div>';
     try {
-      const r = await fetch('/api/sql/run', {
+      const d = await apiFetch('/api/sql/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ custom: true, headCode: app.cur?.headCode || '', code: sql }),
+        body: JSON.stringify({ custom: true, questionId: app.cur?.id, code: sql }),
       });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error || 'Execution failed');
       $('customSqlOutput').innerHTML = (d.stderr ? `<div class="banner err">${esc(d.stderr)}</div>` : '')
         + (d.stdout ? renderTsv(d.stdout) : (!d.stderr ? '<div class="banner ok">Executed cleanly (0 rows returned).</div>' : ''));
     } catch (e) {
@@ -503,16 +618,22 @@
     }
   }
 
-  /* -------------------- MCQ Workbench -------------------- */
+  /* -------------------- Server-Graded MCQ Workbench -------------------- */
 
   function renderMcq(q) {
     $('codingPane').classList.add('hidden');
     $('mcqPane').classList.remove('hidden');
-    const sel = S.getMcqChoice(q.id), sub = S.isMcqSubmitted(q.id);
+    const sel = S.getMcqChoice(q.id);
+    const res = S.getMcqResult(q.id);
 
     $('mcqOptionsList').innerHTML = (q.options || []).map(o => {
       const isSel = sel === o.label;
-      const cls = ['mcq-opt', isSel ? 'selected' : '', sub && o.label === q.answer ? 'correct' : '', sub && isSel && o.label !== q.answer ? 'wrong' : ''].filter(Boolean).join(' ');
+      const cls = [
+        'mcq-opt',
+        isSel ? 'selected' : '',
+        res && o.label === res.answer ? 'correct' : '',
+        res && isSel && o.label !== res.answer ? 'wrong' : '',
+      ].filter(Boolean).join(' ');
       return `<div class="${cls}" role="radio" tabindex="0" aria-checked="${isSel}" data-opt="${esc(o.label)}">
         <span class="mcq-rad" aria-hidden="true"></span>
         <div class="mcq-opt-txt"><b>${esc(o.label)}.</b>${renderMd(o.markdown).replace(/^<p>|<\/p>$/g, '')}</div>
@@ -520,21 +641,65 @@
     }).join('');
 
     const fb = $('mcqFeedbackBox');
-    if (sub && sel) {
-      const ok = sel === q.answer;
-      fb.className = 'mcq-fb ' + (ok ? 'correct' : 'wrong');
-      $('mcqVerdictBadge').textContent = ok ? '✓ Spot on!' : '✗ Not quite';
-      $('mcqCorrectLabel').textContent = `· Correct answer: ${q.answer}`;
-      $('mcqNextBtn').classList.toggle('hidden', !ok || !hasNext());
-      $('mcqExplanationBody').innerHTML = renderMd(q.explanation || '');
-      $('mcqSavedNote').textContent = ok ? 'Marked solved in browser storage.' : 'Review the explanation or try again.';
+    if (res && sel) {
+      fb.className = 'mcq-fb ' + (res.correct ? 'correct' : 'wrong');
+      $('mcqVerdictBadge').textContent = res.correct ? '✓ Spot on!' : '✗ Not quite';
+      $('mcqCorrectLabel').textContent = `· Correct answer: ${res.answer}`;
+      $('mcqNextBtn').classList.toggle('hidden', !res.correct || !hasNext());
+      $('mcqExplanationBody').innerHTML = renderMd(res.explanation || '');
+      $('mcqSavedNote').textContent = res.correct ? 'Marked solved in browser storage.' : 'Review the explanation or try again.';
     } else {
       fb.className = 'mcq-fb hidden';
       $('mcqSavedNote').textContent = sel ? `Option ${sel} selected — click submit to check.` : 'Pick an option and submit to check instantly.';
     }
   }
 
+  async function submitMcq() {
+    const q = app.cur;
+    if (!q || q.type !== 'MCQ') return;
+    const choice = S.getMcqChoice(q.id);
+    if (!choice) return toast('Select an option first');
+
+    $('submitMcqBtn').disabled = true;
+    try {
+      const res = await apiFetch('/api/mcq/check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ questionId: q.id, choice }),
+      });
+      S.setMcqResult(q.id, res);
+      S.markStatus(q.id, res.correct ? 'solved' : 'attempted', { verdict: res.correct ? 'CORRECT' : 'WRONG', choice });
+      if (res.correct) {
+        $('qStatusBadge').classList.remove('hidden');
+        toast('Correct — saved locally');
+      }
+      renderMcq(q);
+      syncSidebar();
+      updateStats();
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      $('submitMcqBtn').disabled = false;
+    }
+  }
+
   /* -------------------- Events & Init -------------------- */
+
+  function syncTopicSelects(val) {
+    $('headerTopicSelect').value = val;
+    $('mobileTopicSelect').value = val;
+  }
+
+  function handleTopicChange(val) {
+    app.filters.topic = val;
+    syncTopicSelects(val);
+    S.setActiveTopic(val);
+    applyFilters();
+    if (app.view === 'dashboard') renderDashboard();
+    else if (app.filtered.length) {
+      openQuestion((app.filtered.find(q => S.getStatus(q.id) !== 'solved') || app.filtered[0]).id, app.filtered, sectionLabel());
+    }
+  }
 
   function bindAll() {
     const goDash = () => setView('dashboard');
@@ -551,13 +716,8 @@
       toast('Timer reset');
     };
 
-    $('headerTopicSelect').onchange = e => {
-      app.filters.topic = e.target.value;
-      S.setActiveTopic(app.filters.topic);
-      applyFilters();
-      if (app.view === 'dashboard') renderDashboard();
-      else if (app.filtered.length) openQuestion((app.filtered.find(q => S.getStatus(q.id) !== 'solved') || app.filtered[0]).id, app.filtered, sectionLabel());
-    };
+    $('headerTopicSelect').onchange = e => handleTopicChange(e.target.value);
+    $('mobileTopicSelect').onchange = e => handleTopicChange(e.target.value);
 
     // Settings menu
     $('settingsMenuBtn').onclick = e => {
@@ -594,7 +754,7 @@
         S.importJson(await f.text());
         app.collapsed = S.getCollapsedTopics();
         applyTheme(S.getTheme());
-        app.view === 'dashboard' ? renderDashboard() : openQuestion(app.cur.id, app.queue);
+        app.view === 'dashboard' ? renderDashboard() : openQuestion(app.cur.id, app.queue, undefined, false);
         toast('Backup restored');
       } catch (err) { toast('Import failed: ' + err.message); }
       e.target.value = '';
@@ -603,14 +763,14 @@
       $('settingsDropdown').classList.add('hidden');
       if (!confirm('Reset all local SQL drafts, MCQ answers, and solved status?')) return;
       S.resetAll(); app.runCache.clear(); app.timerSec = 0; $('sessionTimer').textContent = '00:00:00';
-      app.view === 'dashboard' ? renderDashboard() : openQuestion(app.cur.id, app.queue);
+      app.view === 'dashboard' ? renderDashboard() : openQuestion(app.cur.id, app.queue, undefined, false);
       toast('Local progress cleared');
     };
 
-    // Dashboard controls + single delegated listener for all 192 rows
+    // Dashboard controls + single delegated listener
     $('continuePracticeBtn').onclick = () => {
-      const t = app.qMap.get(S.getLastQuestionId()) || app.questions.find(q => S.getStatus(q.id) !== 'solved') || app.questions[0];
-      if (t) openQuestion(t.id, app.filtered.length ? app.filtered : app.questions, sectionLabel());
+      const t = app.catMap.get(S.getLastQuestionId()) || app.catalog.find(q => S.getStatus(q.id) !== 'solved') || app.catalog[0];
+      if (t) openQuestion(t.id, app.filtered.length ? app.filtered : app.catalog, sectionLabel());
     };
     $('randomUnsolvedBtn').onclick = () => {
       const pool = app.filtered.filter(q => S.getStatus(q.id) !== 'solved');
@@ -673,6 +833,13 @@
       }
     };
 
+    // Mobile Workbench tabs & jump CTA
+    $('mobileWbTabs').onclick = e => {
+      const tab = e.target.closest('.mob-tab');
+      if (tab) setMobileTab(tab.dataset.mtab);
+    };
+    $('mobJumpWorkBtn').onclick = () => setMobileTab('work');
+
     // Workbench delegated listeners
     $('sidebarList').onclick = e => {
       const btn = e.target.closest('[data-qid]');
@@ -692,20 +859,57 @@
         $('imageLightbox').classList.remove('hidden');
       }
     };
+    $('qStatement').addEventListener('copy', e => {
+      if (!window.getSelection()?.anchorNode?.parentElement?.closest('pre, code')) e.preventDefault();
+    });
+
     $('consoleResultsPanel').onclick = e => {
       if (e.target.closest('[data-next]')) stepQuestion(1);
     };
 
-    $('copySolutionBtn').onclick = () => {
-      if (!app.cur?.solution) return;
-      navigator.clipboard.writeText(app.cur.solution).catch(() => {});
-      toast('Model SQL copied');
+    // Lazy server reveal when user opens Model Solution or clicks Reveal Expected
+    $('solutionDetails').addEventListener('toggle', async () => {
+      if (!$('solutionDetails').open || !app.cur || app.cur.type !== 'Coding') return;
+      if (app.revealCache.has(app.cur.id)) return;
+      $('qSolutionCode').textContent = 'Loading model solution…';
+      try {
+        const rev = await ensureReveal(app.cur.id);
+        $('qSolutionCode').innerHTML = window.highlightSql(rev.solution);
+        $('consoleExpectedPanel').innerHTML = renderRevealedCases(rev.cases);
+      } catch (err) {
+        $('qSolutionCode').textContent = err.message;
+      }
+    });
+
+    $('consoleExpectedPanel').onclick = async e => {
+      if (!e.target.closest('[data-reveal-exp]') || !app.cur) return;
+      $('consoleExpectedPanel').innerHTML = '<div class="empty-msg">Loading expected output…</div>';
+      try {
+        const rev = await ensureReveal(app.cur.id);
+        $('consoleExpectedPanel').innerHTML = renderRevealedCases(rev.cases);
+        $('qSolutionCode').innerHTML = window.highlightSql(rev.solution);
+      } catch (err) {
+        $('consoleExpectedPanel').innerHTML = `<div class="banner err">${esc(err.message)}</div>`;
+      }
     };
-    $('loadSolutionBtn').onclick = () => {
-      if (!app.cur?.solution) return;
-      app.editor.setValue(app.cur.solution);
-      S.saveDraft(app.cur.id, app.cur.solution);
-      toast('Loaded into editor');
+
+    $('copySolutionBtn').onclick = async () => {
+      if (!app.cur) return;
+      try {
+        const rev = await ensureReveal(app.cur.id);
+        navigator.clipboard.writeText(rev.solution).catch(() => {});
+        toast('Model SQL copied');
+      } catch (err) { toast(err.message); }
+    };
+    $('loadSolutionBtn').onclick = async () => {
+      if (!app.cur) return;
+      try {
+        const rev = await ensureReveal(app.cur.id);
+        app.editor.setValue(rev.solution);
+        S.saveDraft(app.cur.id, rev.solution);
+        if (isMobile()) setMobileTab('work');
+        toast('Loaded into editor');
+      } catch (err) { toast(err.message); }
     };
 
     $('toggleHeadBtn').onclick = $('headFoldBtn').onclick = () => setHeadCollapsed(!app.headCollapsed);
@@ -740,26 +944,16 @@
       const opt = el?.closest('[data-opt]');
       if (!opt || !app.cur) return;
       S.setMcqChoice(app.cur.id, opt.dataset.opt);
-      S.setMcqSubmitted(app.cur.id, false);
+      S.setMcqResult(app.cur.id, null);
       renderMcq(app.cur);
     };
     $('mcqOptionsList').onclick = e => pickOpt(e.target);
     $('mcqOptionsList').onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); pickOpt(e.target); } };
     $('clearMcqBtn').onclick = () => {
       if (!app.cur) return;
-      S.clearMcq(app.cur.id); renderMcq(app.cur); renderSidebar(); updateStats();
+      S.clearMcq(app.cur.id); renderMcq(app.cur); syncSidebar(); updateStats();
     };
-    $('submitMcqBtn').onclick = () => {
-      const q = app.cur;
-      if (!q || q.type !== 'MCQ') return;
-      const ch = S.getMcqChoice(q.id);
-      if (!ch) return toast('Select an option first');
-      const ok = ch === q.answer;
-      S.setMcqSubmitted(q.id, true);
-      S.markStatus(q.id, ok ? 'solved' : 'attempted', { verdict: ok ? 'CORRECT' : 'WRONG', ch });
-      if (ok) { $('qStatusBadge').classList.remove('hidden'); toast('Correct — saved locally'); }
-      renderMcq(q); renderSidebar(); updateStats();
-    };
+    $('submitMcqBtn').onclick = submitMcq;
 
     // Lightbox & Split Gutter
     $('lightboxCloseBtn').onclick = () => $('imageLightbox').classList.add('hidden');
@@ -770,9 +964,20 @@
     window.addEventListener('mousemove', e => {
       if (!drag) return;
       const r = $('workbenchView').getBoundingClientRect(), sw = $('questionSidebar').getBoundingClientRect().width;
-      $('questionPane').style.width = `${Math.max(280, Math.min(r.width - sw - 340, e.clientX - r.left - sw))}px`;
+      $('questionPane').style.width = `${Math.max(260, Math.min(r.width - sw - 320, e.clientX - r.left - sw))}px`;
     });
     window.addEventListener('mouseup', () => { if (drag) { drag = false; $('splitGutter').classList.remove('dragging'); document.body.style.cursor = ''; } });
+
+    // Browser Back/Forward hash navigation
+    window.addEventListener('hashchange', () => {
+      const m = location.hash.match(/^#q=(.+)$/);
+      if (m) {
+        const id = decodeURIComponent(m[1]);
+        if (app.catMap.has(id) && app.cur?.id !== id) openQuestion(id, app.queue, undefined, false);
+      } else if (app.view !== 'dashboard') {
+        setView('dashboard', false);
+      }
+    });
 
     window.addEventListener('keydown', e => {
       if (e.key === 'Escape' && !$('imageLightbox').classList.contains('hidden')) return $('imageLightbox').classList.add('hidden');
@@ -785,39 +990,6 @@
   function applyTheme(t) {
     document.documentElement.setAttribute('data-theme', t);
     $('themeToggleBtn').textContent = t === 'dark' ? 'Light Theme' : 'Dark Theme';
-  }
-
-  function hydrateBank(bank, initialRender) {
-    app.bank = bank;
-    app.topics = bank.topics || [];
-    app.topicMap = new Map(app.topics.map(t => [t.id, t]));
-    app.questions = (bank.questions || []).map(q => {
-      const t = app.topicMap.get(q.topicId);
-      q._hay = `${q.title} ${q.subTopic || ''} ${t?.title || ''} ${q.statementMarkdown}`.toLowerCase();
-      return q;
-    });
-    app.qMap = new Map(app.questions.map(q => [q.id, q]));
-    app.queue = app.questions;
-
-    const sel = $('headerTopicSelect');
-    sel.innerHTML = `<option value="all">All DBMS Topics (${app.questions.length})</option>`
-      + app.topics.map(t => `<option value="${t.id}">${String(t.order).padStart(2, '0')}. ${esc(t.title)} (${t.total})</option>`).join('');
-
-    const savedTopic = S.getActiveTopic();
-    app.filters.topic = savedTopic === 'all' || app.topicMap.has(savedTopic) ? savedTopic : 'all';
-    sel.value = app.filters.topic;
-    applyFilters();
-    updateStats();
-
-    if (initialRender) {
-      const m = location.hash.match(/^#q=(.+)$/);
-      if (m && app.qMap.has(decodeURIComponent(m[1]))) {
-        return openQuestion(decodeURIComponent(m[1]), app.filtered.length ? app.filtered : app.questions, sectionLabel());
-      }
-      setView('dashboard');
-    } else if (app.view === 'dashboard') {
-      renderDashboard();
-    }
   }
 
   async function init() {
@@ -836,15 +1008,35 @@
     });
     bindAll();
 
-    // Sub-5ms stale-while-revalidate boot from localStorage cache
-    const cached = S.getCachedBank();
-    if (cached?.questions?.length) hydrateBank(cached, true);
+    // Load tiny ~18KB catalog via guarded session API (no bulk prose/answers/solutions)
+    const bank = await apiFetch('/api/bank');
+    app.meta = bank.meta || {};
+    app.topics = bank.topics || [];
+    app.topicMap = new Map(app.topics.map(t => [t.id, t]));
+    app.catalog = (bank.catalog || []).map(q => {
+      const t = app.topicMap.get(q.topicId);
+      q._hay = `${q.title} ${q.subTopic || ''} ${t?.title || ''} ${q.source} ${q.type}`.toLowerCase();
+      return q;
+    });
+    app.catMap = new Map(app.catalog.map(q => [q.id, q]));
+    app.queue = app.catalog;
 
-    const fresh = await fetch('data/questions.json').then(r => r.ok ? r.json() : fetch('/api/questions').then(r2 => r2.json()));
-    S.setCachedBank(fresh);
-    if (!cached || cached.meta?.generatedAt !== fresh.meta?.generatedAt) {
-      hydrateBank(fresh, !cached);
+    const optsHtml = `<option value="all">All DBMS Topics (${app.catalog.length})</option>`
+      + app.topics.map(t => `<option value="${t.id}">${String(t.order).padStart(2, '0')}. ${esc(t.title)} (${t.total})</option>`).join('');
+    $('headerTopicSelect').innerHTML = optsHtml;
+    $('mobileTopicSelect').innerHTML = optsHtml;
+
+    const savedTopic = S.getActiveTopic();
+    app.filters.topic = savedTopic === 'all' || app.topicMap.has(savedTopic) ? savedTopic : 'all';
+    syncTopicSelects(app.filters.topic);
+    applyFilters();
+    updateStats();
+
+    const m = location.hash.match(/^#q=(.+)$/);
+    if (m && app.catMap.has(decodeURIComponent(m[1]))) {
+      return openQuestion(decodeURIComponent(m[1]), app.filtered.length ? app.filtered : app.catalog, sectionLabel(), false);
     }
+    setView('dashboard', false);
   }
 
   init().catch(err => {

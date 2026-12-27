@@ -1,12 +1,11 @@
 /**
  * Zero-login localStorage persistence for TestSQL:
- *  - Debounced writes for SQL drafts (zero typing jank) + instant flush on navigation/unload
- *  - Stale-while-revalidate local bank cache for sub-5ms repeat boot
- *  - JSON export/import and reset
+ *  - Debounced writes for SQL drafts + instant flush on navigation/unload
+ *  - Stores MCQ choices, server-verified MCQ verdicts, solved status, theme & timer
+ *  - Never caches full question prose/solutions in bulk
  */
 (function () {
   const KEY = 'testsql-v1';
-  const BANK_KEY = 'testsql-bank-v3';
 
   const blank = () => ({
     version: 1,
@@ -17,7 +16,7 @@
     timerSeconds: 0,
     drafts: {},
     mcqChoices: {},
-    mcqSubmitted: {},
+    mcqResults: {},
     status: {},
     lastVerdicts: {},
   });
@@ -28,7 +27,7 @@
       ...raw,
       drafts: { ...(raw?.drafts || {}) },
       mcqChoices: { ...(raw?.mcqChoices || {}) },
-      mcqSubmitted: { ...(raw?.mcqSubmitted || {}) },
+      mcqResults: { ...(raw?.mcqResults || {}) },
       status: { ...(raw?.status || {}) },
       lastVerdicts: { ...(raw?.lastVerdicts || {}) },
       collapsedTopics: Array.isArray(raw?.collapsedTopics) ? raw.collapsedTopics : [],
@@ -37,6 +36,7 @@
 
   let state = blank();
   try {
+    localStorage.removeItem('testsql-bank-v3'); // Remove legacy bulk bank cache if present
     const saved = localStorage.getItem(KEY);
     if (saved) state = hydrate(JSON.parse(saved));
   } catch { /* ignore */ }
@@ -70,14 +70,15 @@
       if (val) state.mcqChoices[id] = val; else delete state.mcqChoices[id];
       persistNow();
     },
-    isMcqSubmitted: id => Boolean(state.mcqSubmitted[id]),
-    setMcqSubmitted(id, flag) {
-      if (flag) state.mcqSubmitted[id] = true; else delete state.mcqSubmitted[id];
+    getMcqResult: id => state.mcqResults[id] || null,
+    setMcqResult(id, res) {
+      if (!id) return;
+      if (res) state.mcqResults[id] = res; else delete state.mcqResults[id];
       persistNow();
     },
     clearMcq(id) {
       delete state.mcqChoices[id];
-      delete state.mcqSubmitted[id];
+      delete state.mcqResults[id];
       if (state.status[id] === 'attempted') delete state.status[id];
       persistNow();
     },
@@ -115,16 +116,6 @@
     setCollapsedTopics(set) { state.collapsedTopics = Array.from(set); persistNow(); },
     getTimerSeconds: () => Number(state.timerSeconds) || 0,
     setTimerSeconds(s) { state.timerSeconds = Math.max(0, s | 0); persistNow(); },
-
-    getCachedBank() {
-      try {
-        const raw = localStorage.getItem(BANK_KEY);
-        return raw ? JSON.parse(raw) : null;
-      } catch { return null; }
-    },
-    setCachedBank(bank) {
-      try { localStorage.setItem(BANK_KEY, JSON.stringify(bank)); } catch { /* ignore */ }
-    },
 
     exportJson: () => JSON.stringify({ app: 'TestSQL', exportedAt: new Date().toISOString(), data: state }, null, 2),
     importJson(raw) {
