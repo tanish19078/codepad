@@ -302,7 +302,7 @@ html[data-theme="dark"] .ptag.mcq { background: rgba(168,85,247,.16); color: #d8
 
 .ed-main { flex: 1; min-height: 140px; position: relative; display: flex; overflow: hidden; }
 .sqled { position: relative; display: flex; width: 100%; height: 100%; overflow: hidden; }
-.sqled-gut { width: 40px; flex-shrink: 0; padding: 10px 7px 10px 0; text-align: right; font: 13px/1.55 var(--mono); color: var(--muted); border-right: 1px solid var(--border); overflow: hidden; user-select: none; }
+.sqled-gut { width: 40px; flex-shrink: 0; padding: 10px 7px 10px 0; text-align: right; font: 13px/1.55 var(--mono); color: var(--muted); border-right: 1px solid var(--border); overflow: hidden; white-space: pre; user-select: none; }
 .sqled-stage { position: relative; flex: 1; min-width: 0; height: 100%; overflow: hidden; }
 .sqled-hi, .sqled-ta { position: absolute; inset: 0; margin: 0; padding: 10px 12px; font: 13px/1.55 var(--mono); tab-size: 2; white-space: pre; overflow: auto; -webkit-overflow-scrolling: touch; border: none; outline: none; }
 .sqled-hi { pointer-events: none; z-index: 1; }
