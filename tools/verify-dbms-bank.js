@@ -165,6 +165,17 @@ async function runHttpSecuritySuite() {
       assert.strictEqual(qMcq.options.length, 4);
       assert.strictEqual(qMcq.answer, undefined);
       assert.strictEqual(qMcq.explanation, undefined);
+
+      // Bounded neighbor batch (<=4 IDs) works without leaking secrets; >4 rejected with 400
+      const rBatch = await httpReq(port, 'GET', '/api/question?ids=ete-pq8,ete-mcq-1', authHeaders);
+      assert.strictEqual(rBatch.status, 200);
+      const batch = JSON.parse(rBatch.text);
+      assert(batch.items['ete-pq8'] && batch.items['ete-mcq-1']);
+      assert.strictEqual(batch.items['ete-pq8'].solution, undefined);
+      assert.strictEqual(batch.items['ete-mcq-1'].answer, undefined);
+
+      const rTooMany = await httpReq(port, 'GET', '/api/question?ids=ete-pq1,ete-pq2,ete-pq3,ete-pq4,ete-pq5', authHeaders);
+      assert.strictEqual(rTooMany.status, 400);
     });
 
     await checkAsync('POST /api/mcq/check grades MCQs server-side and returns explanation', async () => {

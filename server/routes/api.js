@@ -6,6 +6,7 @@ const { mintSessionToken, guardSessionMint, guardApiRequest } = require('../midd
 const BANK_PATH = path.join(__dirname, '..', 'data', 'questions.json');
 const MAX_BODY_BYTES = 65_536;
 const MAX_SQL_CHARS = 32_768;
+const MAX_QUESTION_BATCH = 4;
 
 let cachedBank = null;
 let cachedMap = new Map();
@@ -92,6 +93,28 @@ function getPublicQuestion(id) {
     base.options = q.options || [];
   }
   return base;
+}
+
+function handleQuestionQuery(searchParams) {
+  const rawIds = searchParams.get('ids');
+  if (rawIds !== null) {
+    const ids = [...new Set(String(rawIds).split(',').map(s => s.trim()).filter(Boolean))];
+    if (!ids.length) return { status: 400, payload: { error: 'Missing question ids' } };
+    if (ids.length > MAX_QUESTION_BATCH) {
+      return { status: 400, payload: { error: `Batch size exceeds limit of ${MAX_QUESTION_BATCH}` } };
+    }
+    const items = {};
+    for (const qid of ids) {
+      const q = getPublicQuestion(qid);
+      if (q) items[qid] = q;
+    }
+    return { status: 200, payload: { items } };
+  }
+
+  const id = searchParams.get('id');
+  const q = getPublicQuestion(id);
+  if (!q) return { status: 404, payload: { error: 'Question not found' } };
+  return { status: 200, payload: q };
 }
 
 function handleReveal(body) {
@@ -246,10 +269,9 @@ async function handleApi(req, res) {
 
   if (req.method === 'GET' && urlPath === '/api/question') {
     if (!applyGuard(req, res, 'question')) return;
-    const id = parsedUrl.searchParams.get('id');
-    const q = getPublicQuestion(id);
-    if (!q) return sendJson(res, 404, { error: 'Question not found' });
-    return sendJson(res, 200, q, { 'Cache-Control': 'private, max-age=120' });
+    const out = handleQuestionQuery(parsedUrl.searchParams);
+    const hdrs = out.status === 200 ? { 'Cache-Control': 'private, max-age=600' } : {};
+    return sendJson(res, out.status, out.payload, hdrs);
   }
 
   if (req.method === 'POST' && urlPath === '/api/question/reveal') {
@@ -282,6 +304,7 @@ module.exports = {
   getCatalog,
   getHealth,
   getPublicQuestion,
+  handleQuestionQuery,
   handleReveal,
   handleMcqCheck,
   handleSqlBody,

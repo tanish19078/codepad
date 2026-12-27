@@ -15,8 +15,11 @@
     catalog: [],
     catMap: new Map(),
     detailCache: new Map(),
+    inflight: new Map(),
     revealCache: new Map(),
     preloadedImgs: new Set(),
+    hoverTimer: 0,
+    bankVersion: '',
     filtered: [],
     queue: [],
     queueKey: '',
@@ -346,11 +349,101 @@
     listEl.querySelector('.side-btn.active')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   }
 
-  async function loadQuestionDetail(id) {
-    if (app.detailCache.has(id)) return app.detailCache.get(id);
-    const detail = await apiFetch(`/api/question?id=${encodeURIComponent(id)}`);
-    detail._html = renderMd(detail.statementMarkdown);
-    app.detailCache.set(id, detail);
+  const QCACHE_KEY = 'testsql-qcache-v1';
+  const QCACHE_MAX = 80;
+
+  function hydrateDetailCache(ver) {
+    app.bankVersion = String(ver || '');
+    try {
+      const raw = sessionStorage.getItem(QCACHE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (!parsed || parsed.v !== app.bankVersion || !parsed.items) return;
+      for (const [id, detail] of Object.entries(parsed.items)) {
+        if (detail && detail.id === id) app.detailCache.set(id, detail);
+      }
+    } catch { /* ignore storage errors */ }
+  }
+
+  function persistDetailCache() {
+    if (!app.bankVersion) return;
+    try {
+      const items = {};
+      const entries = [...app.detailCache.entries()].slice(-QCACHE_MAX);
+      for (const [id, d] of entries) {
+        const { _html, ...plain } = d;
+        items[id] = plain;
+      }
+      sessionStorage.setItem(QCACHE_KEY, JSON.stringify({ v: app.bankVersion, items }));
+    } catch { /* quota/private mode */ }
+  }
+
+  function storeDetail(detail) {
+    if (!detail?.id) return detail;
+    if (!detail._html) detail._html = renderMd(detail.statementMarkdown);
+    if (app.detailCache.has(detail.id)) app.detailCache.delete(detail.id);
+    app.detailCache.set(detail.id, detail);
+    if (detail.images?.length) preloadImgs(detail.images);
+    return detail;
+  }
+
+  function fetchQuestionBatch(ids) {
+    const need = [...new Set((ids || []).filter(id => id && !app.detailCache.has(id) && !app.inflight.has(id)))].slice(0, 4);
+    if (!need.length) return Promise.resolve();
+    const url = need.length === 1
+      ? `/api/question?id=${encodeURIComponent(need[0])}`
+      : `/api/question?ids=${need.map(encodeURIComponent).join(',')}`;
+    const req = apiFetch(url).then(res => {
+      if (need.length === 1) {
+        storeDetail(res);
+      } else {
+        for (const item of Object.values(res.items || {})) storeDetail(item);
+      }
+      persistDetailCache();
+    }).finally(() => {
+      for (const id of need) app.inflight.delete(id);
+    });
+    for (const id of need) app.inflight.set(id, req);
+    return req;
+  }
+
+  function prefetchIds(ids) {
+    const list = (ids || []).filter(Boolean);
+    for (const id of list) {
+      const item = app.catMap.get(id);
+      if (item?.imgs?.length) preloadImgs(item.imgs);
+    }
+    fetchQuestionBatch(list).catch(() => {});
+  }
+
+  function prefetchNeighbors(idx) {
+    if (idx < 0 || !app.queue.length) return;
+    const offsets = [1, 2, -1, 3];
+    const candidates = [];
+    for (const off of offsets) {
+      const q = app.queue[idx + off];
+      if (q && !app.detailCache.has(q.id) && !app.inflight.has(q.id)) candidates.push(q.id);
+    }
+    if (candidates.length) prefetchIds(candidates.slice(0, 4));
+  }
+
+  async function loadQuestionDetail(id, extraIds = []) {
+    if (app.detailCache.has(id)) {
+      const cached = app.detailCache.get(id);
+      if (!cached._html) cached._html = renderMd(cached.statementMarkdown);
+      return cached;
+    }
+    if (app.inflight.has(id)) {
+      await app.inflight.get(id);
+      if (app.detailCache.has(id)) {
+        const cached = app.detailCache.get(id);
+        if (!cached._html) cached._html = renderMd(cached.statementMarkdown);
+        return cached;
+      }
+    }
+    await fetchQuestionBatch([id, ...extraIds]);
+    const detail = app.detailCache.get(id);
+    if (!detail) throw new Error('Question not found');
     return detail;
   }
 
@@ -401,16 +494,22 @@
     syncSidebar();
     updateStats();
 
-    // Instant cached detail or fast single-question fetch
+    // Instant cached detail or fast batched fetch (with immediate neighbors in 1 call!)
     const seq = ++app.loadSeq;
+    const neighborIds = [1, 2, -1]
+      .map(off => app.queue[idx + off]?.id)
+      .filter(nid => nid && !app.detailCache.has(nid));
+
     if (!app.detailCache.has(id)) {
       $('qStatement').innerHTML = '<div class="empty-msg">Loading question…</div>';
     }
 
     try {
-      const q = await loadQuestionDetail(id);
+      const q = await loadQuestionDetail(id, neighborIds);
       if (seq !== app.loadSeq) return;
       app.cur = q;
+      // Silently keep next questions warm in background so Next/Prev stays 0ms
+      prefetchNeighbors(idx);
 
       $('qStatement').innerHTML = q._html;
       $('qStatement').querySelectorAll('img').forEach(img => {
@@ -822,19 +921,27 @@
     $('expandAllTopicsBtn').onclick = () => { app.collapsed.clear(); S.setCollapsedTopics(app.collapsed); renderDashboard(); };
     $('collapseAllTopicsBtn').onclick = () => { app.topics.forEach(t => app.collapsed.add(t.id)); S.setCollapsedTopics(app.collapsed); renderDashboard(); };
 
-    // Pre-warm diagram images on row hover/touch so opening a diagram question is instant
-    $('topicsContainer').addEventListener('pointerenter', e => {
-      const el = e.target.closest?.('[data-open]');
-      if (!el) return;
-      const item = app.catMap.get(el.dataset.open);
+    // Pre-warm question JSON + diagram images on hover/touch so opening any row is 0ms instant
+    const scheduleWarm = (id, immediate = false) => {
+      if (!id || app.detailCache.has(id) || app.inflight.has(id)) return;
+      const item = app.catMap.get(id);
       if (item?.imgs?.length) preloadImgs(item.imgs);
-    }, true);
-    $('topicsContainer').addEventListener('touchstart', e => {
-      const el = e.target.closest?.('[data-open]');
-      if (!el) return;
-      const item = app.catMap.get(el.dataset.open);
-      if (item?.imgs?.length) preloadImgs(item.imgs);
-    }, { passive: true });
+      clearTimeout(app.hoverTimer);
+      if (immediate) return prefetchIds([id]);
+      app.hoverTimer = setTimeout(() => prefetchIds([id]), 45);
+    };
+    const warmFromTarget = (target, immediate = false) => {
+      const openEl = target.closest?.('[data-open]');
+      if (openEl) return scheduleWarm(openEl.dataset.open, immediate);
+      const pracEl = target.closest?.('[data-practice]');
+      if (pracEl) {
+        const list = app._byTopic?.get(pracEl.dataset.practice) || [];
+        const first = list.find(q => S.getStatus(q.id) !== 'solved') || list[0];
+        if (first) scheduleWarm(first.id, immediate);
+      }
+    };
+    $('topicsContainer').addEventListener('pointerenter', e => warmFromTarget(e.target, false), true);
+    $('topicsContainer').addEventListener('touchstart', e => warmFromTarget(e.target, true), { passive: true });
 
     $('topicsContainer').onclick = e => {
       const openBtn = e.target.closest('[data-open]');
@@ -877,7 +984,15 @@
     };
     $('mobJumpWorkBtn').onclick = () => setMobileTab('work');
 
-    // Workbench delegated listeners
+    // Workbench delegated listeners + sidebar hover/touch prefetch
+    $('sidebarList').addEventListener('pointerenter', e => {
+      const btn = e.target.closest?.('[data-qid]');
+      if (btn) scheduleWarm(btn.dataset.qid, false);
+    }, true);
+    $('sidebarList').addEventListener('touchstart', e => {
+      const btn = e.target.closest?.('[data-qid]');
+      if (btn) scheduleWarm(btn.dataset.qid, true);
+    }, { passive: true });
     $('sidebarList').onclick = e => {
       const btn = e.target.closest('[data-qid]');
       if (btn) openQuestion(btn.dataset.qid, app.queue);
@@ -1048,6 +1163,7 @@
     // Load tiny ~18KB catalog via guarded session API (no bulk prose/answers/solutions)
     const bank = await apiFetch('/api/bank');
     app.meta = bank.meta || {};
+    hydrateDetailCache(app.meta.generatedAt);
     app.topics = bank.topics || [];
     app.topicMap = new Map(app.topics.map(t => [t.id, t]));
     app.catalog = (bank.catalog || []).map(q => {
