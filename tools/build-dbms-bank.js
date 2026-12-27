@@ -25,6 +25,7 @@ const {
   tidy,
 } = require('../server/services/mysql-runner');
 const { TOPICS, ETE_CODING, ETE_MCQS } = require('./sources/ete-set1-solutions');
+const { ETE_CODING_STATEMENTS, ETE_MCQ_STATEMENTS } = require('./sources/ete-set1-statements');
 
 const ROOT = path.join(__dirname, '..');
 const ETE_RAW_PATH = path.join(__dirname, 'sources', 'ete-set1-raw.json');
@@ -229,7 +230,7 @@ async function main() {
         evalMode: cfg.evalMode || 'query',
         norun: Boolean(cfg.norun),
         pre: cfg.pre || undefined,
-        statementMarkdown: String(raw.statementMarkdown || '').trim(),
+        statementMarkdown: String(ETE_CODING_STATEMENTS[key] || raw.statementMarkdown || '').trim(),
         headCode: String(raw.headCode || '').trim(),
         hint: cfg.hint || '',
         solution: cfg.solution.trim(),
@@ -262,7 +263,7 @@ async function main() {
         shortTitle: `Practice MCQ ${num}`,
         type: 'MCQ',
         infoText: 'Choose any one',
-        statementMarkdown: String(raw.statementMarkdown || '').trim(),
+        statementMarkdown: String(ETE_MCQ_STATEMENTS[key] || raw.statementMarkdown || '').trim(),
         options: normalizeOptions(raw.options),
         answer: cfg.answer,
         explanation: cfg.explanation,
