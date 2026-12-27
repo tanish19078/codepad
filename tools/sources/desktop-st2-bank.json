@@ -982,7 +982,7 @@
         {
           "label": "Test Call Verification",
           "mut": "",
-          "check": "desc OrderSummary",
+          "check": "SELECT * FROM OrderSummary ORDER BY order_id;\nDESC OrderSummary;",
           "expected": "order_id\tcustomer_name\tproduct_name\ttotal_amount\n101\tArjun\tMonitor\t17000.00\n102\tMeera\tUSB Cable\t1400.00\n103\tKaran\tHeadphones\t6600.00\n104\tSimran\tDesk Lamp\t1900.00\n105\tNitin\tKeyboard\t1250.00\nField\tType\tNull\tKey\tDefault\tExtra\norder_id\tint\tNO\t\tNULL\t\ncustomer_name\tvarchar(60)\tYES\t\tNULL\t\nproduct_name\tvarchar(60)\tYES\t\tNULL\t\ntotal_amount\tdecimal(20,2)\tYES\t\tNULL",
           "hidden": false
         }
