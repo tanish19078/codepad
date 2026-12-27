@@ -1,0 +1,43 @@
+name: TestSQL CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Syntax check all JS files
+        run: |
+          for f in $(find api server tools public/js -name '*.js'); do
+            node -c "$f"
+          done
+
+      - name: Offline schema, security, and HTTP tests
+        run: npm run test:offline
+
+      - name: Historical failure regression eval
+        run: npm run eval
+
+  live-mysql-smoke:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Live MySQL 8.0 integration & cache suite
+        run: npm test

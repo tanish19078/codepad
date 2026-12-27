@@ -6,7 +6,9 @@
   "scripts": {
     "start": "node server/index.js",
     "build:bank": "node tools/build-dbms-bank.js",
-    "test": "node tools/verify-dbms-bank.js"
+    "test": "node tools/verify-dbms-bank.js",
+    "test:offline": "node tools/verify-dbms-bank.js --offline",
+    "eval": "node tools/eval-history.js"
   },
   "engines": {
     "node": ">=18"
