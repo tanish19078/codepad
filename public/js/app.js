@@ -5,7 +5,7 @@
 (function () {
   const S = window.TestSQLStorage;
   const $ = id => document.getElementById(id);
-  const SRC_LABEL = { ETE: 'ETE Set 1', SET2: 'Set 2', SET3: 'Set 3', SET6: 'Set 6', DBSTA: 'DBSTA Lab', ST2: 'ST2' };
+  const SRC_LABEL = { SET1: 'Set 1', SET2: 'Set 2', SET3: 'Set 3', SET6: 'Set 6', ST1: 'ST1', ST2: 'ST2' };
   const isMobile = () => window.matchMedia('(max-width: 820px)').matches;
 
   const app = {
@@ -1052,7 +1052,7 @@
     app.topicMap = new Map(app.topics.map(t => [t.id, t]));
     app.catalog = (bank.catalog || []).map(q => {
       const t = app.topicMap.get(q.topicId);
-      q._hay = `${q.title} ${q.subTopic || ''} ${t?.title || ''} ${q.source} ${q.type}`.toLowerCase();
+      q._hay = `${q.title} ${q.subTopic || ''} ${t?.title || ''} ${q.source} ${SRC_LABEL[q.source] || ''} ${q.type}`.toLowerCase();
       return q;
     });
     app.catMap = new Map(app.catalog.map(q => [q.id, q]));
