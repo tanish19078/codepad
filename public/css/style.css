@@ -363,8 +363,9 @@ html[data-theme="dark"] .ptag.mcq { background: rgba(168,85,247,.16); color: #d8
 .res-tbl { width: 100%; border-collapse: collapse; font: 12px var(--mono); display: block; overflow-x: auto; }
 .res-tbl th, .res-tbl td { border: 1px solid var(--border); padding: 4px 8px; text-align: left; white-space: pre; }
 .res-tbl th { background: var(--bg-sub); font-weight: 700; }
-.res-tbl tr.bad td { background: var(--err-bg); }
-.res-tbl tr.ok td { background: var(--ok-bg); }
+.res-tbl tr.bad th, .res-tbl tr.bad td { background: var(--err-bg); }
+.res-tbl tr.ok th, .res-tbl tr.ok td { background: var(--ok-bg); }
+.res-tbl .cell-bad { color: var(--err); font-weight: 700; box-shadow: inset 0 0 0 1.5px var(--err-bd); }
 
 .scratch-tip { margin: 0 0 7px; font-size: 12.5px; color: var(--ink-2); }
 .scratch-ta { width: 100%; font: 14px var(--mono); padding: 8px 10px; border: 1px solid var(--border-s); border-radius: var(--r); background: var(--bg-sub); resize: vertical; }

@@ -199,9 +199,15 @@
     const lines = clean.split('\n');
     const cmpLines = cmp !== undefined ? String(cmp || '').replace(/\r/g, '').trim().split('\n') : null;
     return `<table class="res-tbl"><tbody>${lines.map((ln, idx) => {
-      const cls = cmpLines ? (cmpLines[idx] === ln ? 'ok' : 'bad') : '';
+      const cmpLn = cmpLines ? cmpLines[idx] : undefined;
+      const cls = cmpLines ? (cmpLn === ln ? 'ok' : 'bad') : '';
       const tag = idx === 0 && lines.length > 1 ? 'th' : 'td';
-      return `<tr class="${cls}">${ln.split('\t').map(c => `<${tag}>${esc(c)}</${tag}>`).join('')}</tr>`;
+      const cols = ln.split('\t');
+      const cmpCols = cmpLn !== undefined ? cmpLn.split('\t') : null;
+      return `<tr class="${cls}">${cols.map((c, ci) => {
+        const cellBad = cls === 'bad' && (!cmpCols || cmpCols[ci] !== c);
+        return `<${tag}${cellBad ? ' class="cell-bad"' : ''}>${esc(c)}</${tag}>`;
+      }).join('')}</tr>`;
     }).join('')}</tbody></table>`;
   }
 
