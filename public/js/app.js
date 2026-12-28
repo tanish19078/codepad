@@ -5,7 +5,7 @@
 (function () {
   const S = window.TestSQLStorage;
   const $ = id => document.getElementById(id);
-  const SRC_LABEL = { SET1: 'Set 1', UNIQUE: 'Unique Qs', ST1: 'ST1', ST2: 'ST2' };
+  const SRC_LABEL = { 'SET1-6': 'Set 1–6', ST1: 'ST1', ST2: 'ST2' };
   const isMobile = () => window.matchMedia('(max-width: 820px)').matches;
 
   const app = {
@@ -345,7 +345,7 @@
     if (app.filters.source === 'SPRINT') return 'Sprint';
     const t = app.topicMap.get(app.filters.topic);
     if (t) return `T-${String(t.order).padStart(2, '0')}`;
-    if (app.filters.source === 'UNIQUE') return 'Unique';
+    if (app.filters.source === 'SET1-6') return 'Set 1-6';
     return 'Sec-A';
   };
 

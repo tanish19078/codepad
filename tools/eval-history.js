@@ -91,18 +91,20 @@ const cases = [
     },
   },
   {
-    id: 'eval-7-unified-unique-and-coding-sprint',
-    desc: 'Sets 2/3/4/6 are unified into UNIQUE source and Rapid Coding Sprint is 20 unique Coding-only Qs across all 11 coding topics',
+    id: 'eval-7-merged-set1-6-and-coding-sprint',
+    desc: 'Sets 1-6 are merged into SET1-6 source, ST1 questions reside, and Rapid Coding Sprint is 24 unique Coding-only Qs across all 11 coding topics',
     run() {
       const bank = JSON.parse(fs.readFileSync(BANK_PATH, 'utf8'));
-      const legacy = bank.questions.filter(q => ['SET2', 'SET3', 'SET4', 'SET6'].includes(q.source));
+      const legacy = bank.questions.filter(q => ['SET1', 'SET2', 'SET3', 'SET4', 'SET5', 'SET6', 'UNIQUE'].includes(q.source));
       assert.strictEqual(legacy.length, 0, `Found unmerged legacy sources: ${legacy.map(x => x.id).join(', ')}`);
-      const uniqueIds = new Set(bank.questions.filter(q => q.source === 'UNIQUE').map(q => q.id));
-      for (const sampleId of ['set2-q13', 'set3-q10', 'set4-q16', 'set6-q41']) {
-        assert(uniqueIds.has(sampleId), `Missing ${sampleId} in UNIQUE section`);
+      const setIds = new Set(bank.questions.filter(q => q.source === 'SET1-6').map(q => q.id));
+      for (const sampleId of ['ete-pq1', 'set2-q13', 'set3-q10', 'set4-q16', 'set5-q02', 'set5-q46', 'set6-q41']) {
+        assert(setIds.has(sampleId), `Missing ${sampleId} in SET1-6 section`);
       }
+      const st1Count = bank.questions.filter(q => q.source === 'ST1').length;
+      assert.strictEqual(st1Count, 15, `Expected 15 ST1 questions to reside, got ${st1Count}`);
       const sprint = bank.meta.sprintIds || [];
-      assert.strictEqual(sprint.length, 20, `Expected 20 sprint IDs, got ${sprint.length}`);
+      assert.strictEqual(sprint.length, 24, `Expected 24 sprint IDs, got ${sprint.length}`);
       const byId = new Map(bank.questions.map(q => [q.id, q]));
       const topics = new Set(sprint.map(id => {
         const q = byId.get(id);
