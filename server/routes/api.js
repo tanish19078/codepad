@@ -66,6 +66,16 @@ function getHealth() {
   };
 }
 
+function mcqCheckHash(id, answer) {
+  const s = `tsql-mcq-v1:${id}:${String(answer || '').trim().toUpperCase()}`;
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
 /**
  * Sanitized single-question payload: NEVER leaks MCQ answer/explanation or Coding model solution/expected outputs.
  */
@@ -91,6 +101,7 @@ function getPublicQuestion(id) {
     base.caseLabels = (q.cases || []).map((c, i) => c.label || (i === 0 ? 'Sample Case 1' : `Test Case ${i + 1}`));
   } else {
     base.options = q.options || [];
+    base.checkHash = mcqCheckHash(q.id, q.answer);
   }
   return base;
 }
@@ -281,7 +292,7 @@ async function handleApi(req, res) {
     return sendJson(res, out.status, out.payload);
   }
 
-  if (req.method === 'POST' && urlPath === '/api/mcq/check') {
+  if (req.method === 'POST' && (urlPath === '/api/mcq/check' || urlPath === '/api/question')) {
     if (!applyGuard(req, res, 'mcq')) return;
     const body = await readJsonBody(req);
     const out = handleMcqCheck(body);

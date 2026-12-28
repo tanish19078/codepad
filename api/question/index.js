@@ -1,6 +1,15 @@
-const { applyGuard, handleQuestionQuery, sendJson } = require('../../server/routes/api');
+const { applyGuard, handleQuestionQuery, parseVercelBody, handleMcqCheck, sendJson } = require('../../server/routes/api');
 
 module.exports = (req, res) => {
+  if (req.method === 'POST') {
+    if (!applyGuard(req, res, 'mcq')) return;
+    try {
+      const out = handleMcqCheck(parseVercelBody(req));
+      return sendJson(res, out.status, out.payload);
+    } catch (err) {
+      return sendJson(res, err.statusCode || 500, { error: String(err.message || err) });
+    }
+  }
   if (req.method !== 'GET') return sendJson(res, 405, { error: 'Method not allowed' });
   if (!applyGuard(req, res, 'question')) return;
   const sp = new URL(req.url, 'http://localhost').searchParams;

@@ -20,6 +20,7 @@
     detailCache: new Map(),
     inflight: new Map(),
     revealCache: new Map(),
+    mcqExplainCache: new Map(),
     preloadedImgs: new Set(),
     hoverTimer: 0,
     bankVersion: '',
@@ -411,7 +412,7 @@
     });
   }
 
-  const QCACHE_KEY = 'testsql-qcache-v1';
+  const QCACHE_KEY = 'testsql-qcache-v2';
   const QCACHE_MAX = 80;
 
   function hydrateDetailCache(ver) {
@@ -819,7 +820,17 @@
     }
   }
 
-  /* -------------------- Server-Graded MCQ Workbench -------------------- */
+  /* -------------------- Instant + Server-Backed MCQ Workbench -------------------- */
+
+  function mcqCheckHash(id, choice) {
+    const s = `tsql-mcq-v1:${id}:${String(choice || '').trim().toUpperCase()}`;
+    let h = 0x811c9dc5;
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 0x01000193);
+    }
+    return (h >>> 0).toString(16).padStart(8, '0');
+  }
 
   function renderMcq(q) {
     $('codingPane').classList.add('hidden');
@@ -832,8 +843,8 @@
       const cls = [
         'mcq-opt',
         isSel ? 'selected' : '',
-        res && o.label === res.answer ? 'correct' : '',
-        res && isSel && o.label !== res.answer ? 'wrong' : '',
+        res && res.answer && o.label === res.answer ? 'correct' : '',
+        res && isSel && !res.correct ? 'wrong' : '',
       ].filter(Boolean).join(' ');
       return `<div class="${cls}" role="radio" tabindex="0" aria-checked="${isSel}" data-opt="${esc(o.label)}">
         <span class="mcq-rad" aria-hidden="true"></span>
@@ -845,14 +856,30 @@
     if (res && sel) {
       fb.className = 'mcq-fb ' + (res.correct ? 'correct' : 'wrong');
       $('mcqVerdictBadge').textContent = res.correct ? '✓ Spot on!' : '✗ Not quite';
-      $('mcqCorrectLabel').textContent = `· Correct answer: ${res.answer}`;
+      $('mcqCorrectLabel').textContent = res.answer ? `· Correct answer: ${res.answer}` : '';
       $('mcqNextBtn').classList.toggle('hidden', !res.correct || !hasNext());
-      $('mcqExplanationBody').innerHTML = renderMd(res.explanation || '');
+      $('mcqExplanationBody').innerHTML = res.explanation
+        ? renderMd(res.explanation)
+        : (res._loadingExp ? '<span class="mcq-note">Loading explanation…</span>' : '');
       $('mcqSavedNote').textContent = res.correct ? 'Marked solved in browser storage.' : 'Review the explanation or try again.';
     } else {
       fb.className = 'mcq-fb hidden';
       $('mcqSavedNote').textContent = sel ? `Option ${sel} selected — click submit to check.` : 'Pick an option and submit to check instantly.';
     }
+  }
+
+  function applyMcqVerdict(q, res, isFresh) {
+    S.setMcqResult(q.id, res);
+    S.markStatus(q.id, res.correct ? 'solved' : 'attempted', { verdict: res.correct ? 'CORRECT' : 'WRONG', choice: res.choice });
+    if (app.cur?.id === q.id) {
+      if (res.correct) {
+        $('qStatusBadge').classList.remove('hidden');
+        if (isFresh) toast('Correct — saved locally');
+      }
+      renderMcq(q);
+    }
+    syncSidebar();
+    updateStats();
   }
 
   async function submitMcq() {
@@ -861,22 +888,62 @@
     const choice = S.getMcqChoice(q.id);
     if (!choice) return toast('Select an option first');
 
+    const cached = app.mcqExplainCache.get(q.id);
+    if (cached) {
+      return applyMcqVerdict(q, {
+        id: q.id,
+        choice,
+        correct: choice === cached.answer,
+        answer: cached.answer,
+        explanation: cached.explanation,
+      }, true);
+    }
+
+    // 0ms instant true/false check using salted per-question hash from /api/question
+    const hasHash = typeof q.checkHash === 'string' && q.checkHash.length === 8;
+    if (hasHash) {
+      const correct = mcqCheckHash(q.id, choice) === q.checkHash;
+      applyMcqVerdict(q, {
+        id: q.id,
+        choice,
+        correct,
+        answer: correct ? choice : '',
+        explanation: '',
+        _loadingExp: true,
+      }, true);
+
+      // Hydrate explanation & answer in background via warm /api/question lambda (no cold start)
+      apiFetch('/api/question', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ questionId: q.id, choice }),
+      }).then(srv => {
+        app.mcqExplainCache.set(q.id, { answer: srv.answer, explanation: srv.explanation || '' });
+        if (S.getMcqChoice(q.id) === choice) {
+          S.setMcqResult(q.id, srv);
+          if (app.cur?.id === q.id) renderMcq(q);
+        }
+      }).catch(() => {
+        const curRes = S.getMcqResult(q.id);
+        if (curRes && curRes._loadingExp) {
+          const clean = { ...curRes, _loadingExp: false };
+          S.setMcqResult(q.id, clean);
+          if (app.cur?.id === q.id) renderMcq(q);
+        }
+      });
+      return;
+    }
+
+    // Fallback when checkHash is unavailable
     $('submitMcqBtn').disabled = true;
     try {
-      const res = await apiFetch('/api/mcq/check', {
+      const res = await apiFetch('/api/question', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ questionId: q.id, choice }),
       });
-      S.setMcqResult(q.id, res);
-      S.markStatus(q.id, res.correct ? 'solved' : 'attempted', { verdict: res.correct ? 'CORRECT' : 'WRONG', choice });
-      if (res.correct) {
-        $('qStatusBadge').classList.remove('hidden');
-        toast('Correct — saved locally');
-      }
-      renderMcq(q);
-      syncSidebar();
-      updateStats();
+      app.mcqExplainCache.set(q.id, { answer: res.answer, explanation: res.explanation || '' });
+      applyMcqVerdict(q, res, true);
     } catch (err) {
       toast(err.message);
     } finally {

@@ -166,6 +166,7 @@ async function runHttpSecuritySuite() {
       assert.strictEqual(qMcq.options.length, 4);
       assert.strictEqual(qMcq.answer, undefined);
       assert.strictEqual(qMcq.explanation, undefined);
+      assert(/^[0-9a-f]{8}$/.test(qMcq.checkHash), `Invalid checkHash: ${qMcq.checkHash}`);
 
       // Bounded neighbor batch (<=4 IDs) works without leaking secrets; >4 rejected with 400
       const rBatch = await httpReq(port, 'GET', '/api/question?ids=ete-pq8,ete-mcq-1', authHeaders);
@@ -190,6 +191,11 @@ async function runHttpSecuritySuite() {
 
       const rBad = await httpReq(port, 'POST', '/api/mcq/check', postHdrs, JSON.stringify({ questionId: 'ete-mcq-1', choice: 'A' }));
       assert.strictEqual(JSON.parse(rBad.text).correct, false);
+
+      // Warm POST /api/question also grades MCQs identically (avoids separate lambda cold start)
+      const rWarm = await httpReq(port, 'POST', '/api/question', postHdrs, JSON.stringify({ questionId: 'ete-mcq-1', choice: 'B' }));
+      assert.strictEqual(rWarm.status, 200);
+      assert.strictEqual(JSON.parse(rWarm.text).correct, true);
     });
 
     await checkAsync('Bad-condition payloads: malformed JSON (400), empty SQL (400), oversized SQL (413), unknown ID (404)', async () => {
