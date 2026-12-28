@@ -94,6 +94,34 @@
 
   /* -------------------- Safe Markdown & TSV Renderers -------------------- */
 
+  // Intrinsic PNG dimensions for all 24 ST2 diagrams — eliminates img-decode CLS on #qAssistStack
+  const IMG_DIMS = {
+    'images/st2/q085_Customer_Order_Total_Procedure_img1.png': [802, 477],
+    'images/st2/q087_Stored_Procedure_img1.png': [825, 482],
+    'images/st2/q088_Stored_Procedure_2_img1.png': [815, 487],
+    'images/st2/q096_storedprogram1_img1.png': [752, 227],
+    'images/st2/q099_Trigger_6_img1.png': [820, 612],
+    'images/st2/q100_Trigger_5_img1.png': [822, 647],
+    'images/st2/q101_Trigger_2_img1.png': [805, 322],
+    'images/st2/q111_2_NF_ques7_img1.png': [885, 313],
+    'images/st2/q112_2NF_que6_img1.png': [741, 244],
+    'images/st2/q112_2NF_que6_img2.png': [734, 130],
+    'images/st2/q113_2NF_que5_img1.png': [721, 284],
+    'images/st2/q113_2NF_que5_img2.png': [729, 126],
+    'images/st2/q114_2NF_que4_img1.png': [735, 463],
+    'images/st2/q115_2NF_que3_img1.png': [761, 250],
+    'images/st2/q115_2NF_que3_img2.png': [762, 138],
+    'images/st2/q116_2NF_que2_img1.png': [749, 265],
+    'images/st2/q116_2NF_que2_img2.png': [743, 136],
+    'images/st2/q117_3NF_que1_img1.png': [745, 269],
+    'images/st2/q117_3NF_que1_img2.png': [837, 151],
+    'images/st2/q118_3NF_que2_img1.png': [1100, 531],
+    'images/st2/q119_3NF_que3_img1.png': [1024, 482],
+    'images/st2/q120_3NF_que4_img1.png': [1024, 485],
+    'images/st2/q121_3NF_que5_img1.png': [1100, 531],
+    'images/st2/q122_3NF_que6_img1.png': [1100, 531],
+  };
+
   function renderMd(md) {
     const blocks = [];
     const src = String(md || '').replace(/\r/g, '').replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
@@ -105,7 +133,10 @@
     const inl = t => esc(t)
       .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, a, u) => {
         const srcUrl = safeImgUrl(u);
-        return srcUrl ? `<img src="${srcUrl}" alt="${a || 'Diagram'}" fetchpriority="high" decoding="async" />` : '';
+        if (!srcUrl) return '';
+        const dim = IMG_DIMS[srcUrl];
+        const sz = dim ? ` width="${dim[0]}" height="${dim[1]}"` : '';
+        return `<img src="${srcUrl}"${sz} alt="${a || 'Diagram'}" fetchpriority="high" decoding="async" />`;
       })
       .replace(/`([^`]+)`/g, '<code>$1</code>')
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
@@ -243,6 +274,7 @@
     updateStats();
 
     const wrap = $('topicsContainer');
+    wrap.removeAttribute('aria-busy');
     const shown = app.filtered.length;
     $('filterResultSummary').textContent = shown === app.catalog.length
       ? `${shown} questions across ${app.topics.length} DBMS topics`
@@ -346,7 +378,9 @@
         }
       }
     }
-    listEl.querySelector('.side-btn.active')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    requestAnimationFrame(() => {
+      listEl.querySelector('.side-btn.active')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    });
   }
 
   const QCACHE_KEY = 'testsql-qcache-v1';
@@ -371,7 +405,7 @@
       const items = {};
       const entries = [...app.detailCache.entries()].slice(-QCACHE_MAX);
       for (const [id, d] of entries) {
-        const { _html, ...plain } = d;
+        const { _html, _headHtml, _hintHtml, ...plain } = d;
         items[id] = plain;
       }
       sessionStorage.setItem(QCACHE_KEY, JSON.stringify({ v: app.bankVersion, items }));
@@ -501,7 +535,19 @@
       .filter(nid => nid && !app.detailCache.has(nid));
 
     if (!app.detailCache.has(id)) {
+      $('qStatement').classList.add('is-loading');
       $('qStatement').innerHTML = '<div class="empty-msg">Loading question…</div>';
+      $('qAssistStack').classList.add('hidden');
+      if (isCoding) {
+        $('codingPane').classList.remove('hidden');
+        $('mcqPane').classList.add('hidden');
+        $('editorHeadBox').classList.remove('hidden');
+        setHeadCollapsed(true);
+        $('headSummaryLabel').textContent = 'Pre-loaded Schema';
+      } else {
+        $('codingPane').classList.add('hidden');
+        $('mcqPane').classList.remove('hidden');
+      }
     }
 
     try {
@@ -511,6 +557,7 @@
       // Silently keep next questions warm in background so Next/Prev stays 0ms
       prefetchNeighbors(idx);
 
+      $('qStatement').classList.remove('is-loading');
       $('qStatement').innerHTML = q._html;
       $('qStatement').querySelectorAll('img').forEach(img => {
         if (img.complete && img.naturalWidth > 0) img.classList.add('loaded');
@@ -521,19 +568,22 @@
       $('solutionDetails').open = false;
 
       if (q.type === 'Coding') {
+        $('qAssistStack').classList.remove('hidden');
         $('hintDetails').classList.toggle('hidden', !q.hint);
-        if (q.hint) $('qHintBody').innerHTML = renderMd(q.hint);
+        if (q.hint) $('qHintBody').innerHTML = q._hintHtml || (q._hintHtml = renderMd(q.hint));
         $('solutionDetails').classList.remove('hidden');
         const rev = app.revealCache.get(q.id);
         $('qSolutionCode').innerHTML = rev ? window.highlightSql(rev.solution) : 'Expand to load model MySQL solution…';
         renderCoding(q);
       } else {
+        $('qAssistStack').classList.add('hidden');
         $('hintDetails').classList.add('hidden');
         $('solutionDetails').classList.add('hidden');
         renderMcq(q);
       }
     } catch (err) {
       if (seq !== app.loadSeq) return;
+      $('qStatement').classList.remove('is-loading');
       $('qStatement').innerHTML = `<div class="banner err">${esc(err.message)}</div>`;
     }
   }
@@ -563,7 +613,8 @@
     const tableCount = app.editor.setSchema(head);
     if (head) {
       $('editorHeadBox').classList.remove('hidden');
-      $('editorHeadCode').innerHTML = window.highlightSql(head);
+      if (!q._headHtml) q._headHtml = window.highlightSql(head);
+      $('editorHeadCode').innerHTML = q._headHtml;
       const lines = head.split('\n').length;
       $('headSummaryLabel').textContent = `Pre-loaded Schema${tableCount ? ` · ${tableCount} table${tableCount > 1 ? 's' : ''}` : ''} · ${lines} lines`;
       // Collapse schema by default on phones so the SQL editor gets full immediate height
@@ -816,11 +867,14 @@
     app.filters.topic = val;
     syncTopicSelects(val);
     S.setActiveTopic(val);
-    applyFilters();
-    if (app.view === 'dashboard') renderDashboard();
-    else if (app.filtered.length) {
-      openQuestion((app.filtered.find(q => S.getStatus(q.id) !== 'solved') || app.filtered[0]).id, app.filtered, sectionLabel());
-    }
+    // Let the native <select> menu paint closed on the very next frame before DOM rebuild (prevents INP spike)
+    requestAnimationFrame(() => {
+      applyFilters();
+      if (app.view === 'dashboard') renderDashboard();
+      else if (app.filtered.length) {
+        openQuestion((app.filtered.find(q => S.getStatus(q.id) !== 'solved') || app.filtered[0]).id, app.filtered, sectionLabel());
+      }
+    });
   }
 
   function bindAll() {

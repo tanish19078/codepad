@@ -71,6 +71,9 @@
       this.lastSnap = 0;
       this.lastLines = 0;
       this.rafId = 0;
+      this.acTimer = 0;
+      this.stageW = 0;
+      this.stageH = 0;
       this.ac = { open: false, items: [], sel: 0, start: 0 };
 
       host.innerHTML = `<div class="sqled"><div class="sqled-gut" aria-hidden="true"></div><div class="sqled-stage"><pre class="sqled-hi" aria-hidden="true"></pre><textarea class="sqled-ta" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="-- Write your MySQL 8.0 query or stored program here...\n-- Ctrl+Space autocomplete · Ctrl+Enter run · Ctrl+Shift+Enter submit"></textarea><div class="sqled-ac hidden"></div></div></div>`;
@@ -80,17 +83,25 @@
       this.ta = host.querySelector('.sqled-ta');
       this.pop = host.querySelector('.sqled-ac');
 
+      if (typeof ResizeObserver === 'function') {
+        this._ro = new ResizeObserver(entries => {
+          const r = entries[0]?.contentRect;
+          if (r) { this.stageW = r.width; this.stageH = r.height; }
+        });
+        this._ro.observe(this.stage);
+      }
+
       this.ta.addEventListener('input', () => {
         this._snap(false);
         this._scheduleRender();
-        this._updateAc(false);
+        this._scheduleAc();
         this.onChange(this.ta.value);
       });
       this.ta.addEventListener('scroll', () => {
         this.pre.scrollTop = this.gut.scrollTop = this.ta.scrollTop;
         this.pre.scrollLeft = this.ta.scrollLeft;
         if (this.ac.open) this._closeAc();
-      });
+      }, { passive: true });
       this.ta.addEventListener('keydown', e => this._onKey(e));
       this.ta.addEventListener('blur', () => setTimeout(() => this._closeAc(), 120));
       this.ta.addEventListener('click', () => { if (this.ac.open) this._closeAc(); });
@@ -134,7 +145,7 @@
       const el = this.ta, s = el.selectionStart, end = el.selectionEnd;
       el.value = el.value.slice(0, s) + str + el.value.slice(end);
       el.selectionStart = el.selectionEnd = s + str.length;
-      this._snap(true); this._render(); this.onChange(el.value);
+      this._snap(true); this._scheduleRender(); this.onChange(el.value);
     }
 
     _indent(outdent) {
@@ -146,7 +157,7 @@
       const next = v.slice(ls, be).split('\n').map(l => outdent ? l.replace(/^(?: {1,2}|\t)/, '') : '  ' + l).join('\n');
       el.value = v.slice(0, ls) + next + v.slice(be);
       el.selectionStart = ls; el.selectionEnd = ls + next.length;
-      this._snap(true); this._render(); this.onChange(el.value);
+      this._snap(true); this._scheduleRender(); this.onChange(el.value);
     }
 
     _snap(force) {
@@ -173,7 +184,7 @@
       this.ta.value = snap.v;
       this.ta.selectionStart = snap.s;
       this.ta.selectionEnd = snap.e;
-      this._render();
+      this._scheduleRender();
       this.onChange(snap.v);
     }
 
@@ -189,7 +200,7 @@
       this.stack = [{ v, s: v.length, e: v.length }];
       this.idx = 0;
       this._closeAc();
-      this._render();
+      this._scheduleRender();
     }
 
     getValue() { return this.ta.value; }
@@ -213,7 +224,14 @@
       }
     }
 
+    _scheduleAc() {
+      clearTimeout(this.acTimer);
+      this.acTimer = setTimeout(() => { this.acTimer = 0; this._updateAc(false); }, 45);
+    }
+
     _updateAc(explicit) {
+      clearTimeout(this.acTimer);
+      this.acTimer = 0;
       const el = this.ta, p = el.selectionStart;
       if (p !== el.selectionEnd) return this._closeAc();
       const wm = el.value.slice(0, p).match(/([A-Za-z_]\w*)$/);
@@ -236,9 +254,11 @@
       this.ac = { open: true, items: items.slice(0, 9), sel: 0, start: p - prefix.length };
 
       const before = el.value.slice(0, p).split('\n');
+      const sw = this.stageW || this.stage.clientWidth || 420;
+      const sh = this.stageH || this.stage.clientHeight || 260;
       const top = Math.max(24, 12 + before.length * 20.15 - el.scrollTop);
-      const left = Math.max(10, Math.min(this.stage.clientWidth - 220, 14 + before[before.length - 1].length * 7.8 - el.scrollLeft));
-      this.pop.style.top = `${Math.min(top, Math.max(24, this.stage.clientHeight - 185))}px`;
+      const left = Math.max(10, Math.min(sw - 220, 14 + before[before.length - 1].length * 7.8 - el.scrollLeft));
+      this.pop.style.top = `${Math.min(top, Math.max(24, sh - 185))}px`;
       this.pop.style.left = `${left}px`;
       this._renderAc();
       this.pop.classList.remove('hidden');
@@ -255,10 +275,10 @@
       const el = this.ta, end = el.selectionStart;
       el.value = el.value.slice(0, this.ac.start) + it.l + el.value.slice(end);
       el.selectionStart = el.selectionEnd = this.ac.start + it.l.length;
-      this._closeAc(); this._snap(true); this._render(); this.onChange(el.value); el.focus();
+      this._closeAc(); this._snap(true); this._scheduleRender(); this.onChange(el.value); el.focus();
     }
 
-    _closeAc() { this.ac.open = false; this.pop.classList.add('hidden'); }
+    _closeAc() { clearTimeout(this.acTimer); this.acTimer = 0; this.ac.open = false; this.pop.classList.add('hidden'); }
   }
 
   window.highlightSql = highlightSql;
