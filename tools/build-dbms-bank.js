@@ -27,6 +27,31 @@ const {
 const { TOPICS, ETE_CODING, ETE_MCQS } = require('./sources/ete-set1-solutions');
 const { ETE_CODING_STATEMENTS, ETE_MCQ_STATEMENTS } = require('./sources/ete-set1-statements');
 const { CURATED_CODING, CURATED_MCQS } = require('./sources/curated-sets-2-3-6');
+const { SET4_CODING } = require('./sources/curated-set4');
+
+// 20 high-yield Coding-Only sprint questions covering all 11 coding DBMS syllabus topics
+const CODING_SPRINT_IDS = [
+  'ete-pq3',   // DDL: CREATE TABLE & Named PK/FK Constraints
+  'set6-q01',  // DQL: Conditional Aggregation Pivot & CASE
+  'set6-q35',  // DQL: TIMESTAMPDIFF & Multi-Tier CASE
+  'set6-q28',  // Joins: Self LEFT JOIN & COALESCE
+  'set6-q29',  // Joins: Multi-Table LEFT JOIN, COUNT(col) Trap & CASE
+  'ete-pq18',  // Subqueries: Correlated Department Average Subquery
+  'set3-q10',  // Set Ops: MySQL 8.0.31+ EXCEPT / NOT EXISTS
+  'set6-q41',  // Window Functions: AVG() OVER (PARTITION BY)
+  'ete-pq24',  // Views: Updatable View WITH CHECK OPTION
+  'ete-pq21',  // DCL: CREATE USER & Column-Level GRANT
+  'ete-pq27',  // Normalization: 3NF Decomposition
+  'set3-q20',  // Normalization: BCNF Violation & Decomposition
+  'ete-pq38',  // Procedures: IN & Multiple OUT Parameters
+  'set4-q06',  // Procedures: IN & INOUT Parameter
+  'set4-q15',  // Procedures: LOOP, ITERATE & LEAVE
+  'ete-pq34',  // Cursors: CURSOR & NOT FOUND Handler
+  'set4-q30',  // Exceptions: SQLEXCEPTION & GET DIAGNOSTICS (ERRNO + MSG)
+  'ete-pq42',  // Functions: READS SQL DATA Scalar Function
+  'set4-q13',  // Triggers: AFTER UPDATE State-Transition Audit Trigger
+  'set4-q16',  // Transactions: START TRANSACTION, ROLLBACK & RESIGNAL
+];
 
 const ROOT = path.join(__dirname, '..');
 const ETE_RAW_PATH = path.join(__dirname, 'sources', 'ete-set1-raw.json');
@@ -277,14 +302,14 @@ async function main() {
   eteCoding.sort((a, b) => a.sourceOrder - b.sourceOrder);
   eteMcqs.sort((a, b) => a.sourceOrder - b.sourceOrder);
 
-  // Normalize curated Set 2 / Set 3 / Set 6 questions
-  const curatedSourceLabels = { SET2: 'Set 2', SET3: 'Set 3', SET6: 'Set 6' };
-  const curatedCoding = CURATED_CODING.map(q => ({
+  // Normalize curated Set 2 / Set 3 / Set 4 / Set 6 questions into one unified UNIQUE section
+  const setOrderOffset = { SET2: 200, SET3: 300, SET4: 400, SET6: 600, UNIQUE: 0 };
+  const curatedCoding = [...CURATED_CODING, ...SET4_CODING].map(q => ({
     id: q.id,
     sourceKey: q.id,
-    source: q.source,
-    sourceLabel: curatedSourceLabels[q.source] || q.source,
-    sourceOrder: q.sourceOrder,
+    source: 'UNIQUE',
+    sourceLabel: 'Unique Qs',
+    sourceOrder: (setOrderOffset[q.source] || 0) + (q.sourceOrder || 0),
     topicId: q.topicId,
     subTopic: q.subTopic || '',
     title: String(q.title || '').trim(),
@@ -310,13 +335,13 @@ async function main() {
   const curatedMcqs = CURATED_MCQS.map(q => ({
     id: q.id,
     sourceKey: q.id,
-    source: q.source,
-    sourceLabel: curatedSourceLabels[q.source] || q.source,
-    sourceOrder: q.sourceOrder,
+    source: 'UNIQUE',
+    sourceLabel: 'Unique Qs',
+    sourceOrder: (setOrderOffset[q.source] || 0) + (q.sourceOrder || 0),
     topicId: q.topicId,
     subTopic: q.subTopic || '',
     title: String(q.title || '').trim(),
-    shortTitle: `${curatedSourceLabels[q.source] || q.source} MCQ`,
+    shortTitle: 'Unique MCQ',
     type: 'MCQ',
     infoText: 'Choose any one',
     statementMarkdown: String(q.statementMarkdown || '').trim(),
@@ -326,7 +351,7 @@ async function main() {
     images: extractImagesFromMarkdown(q.statementMarkdown),
   }));
 
-  // Generate & verify real MySQL 8.0 expected outputs for all runnable ETE & curated Set 2/3/6 coding questions
+  // Generate & verify real MySQL 8.0 expected outputs for all runnable Set 1 & Unique (Set 2/3/4/6) coding questions
   await generateEteExpected([...eteCoding, ...curatedCoding]);
 
   // Normalize ST1 (formerly DBSTA) / ST2 coding questions
@@ -403,9 +428,9 @@ async function main() {
   }
 
   // Group and order strictly by TOPICS order; inside each topic:
-  // Coding first (ETE -> DBSTA -> ST2, numeric), then MCQs (ETE -> ST2, numeric)
+  // Coding first (SET1 -> UNIQUE -> ST1 -> ST2, numeric), then MCQs (SET1 -> UNIQUE -> ST2, numeric)
   const topicOrderMap = new Map(TOPICS.map(t => [t.id, t.order]));
-  const sourceRank = { SET1: 1, SET2: 2, SET3: 3, SET6: 4, ST1: 5, ST2: 6 };
+  const sourceRank = { SET1: 1, UNIQUE: 2, ST1: 3, ST2: 4 };
 
   deduped.sort((a, b) => {
     const ta = topicOrderMap.get(a.topicId) ?? 999;
@@ -421,7 +446,7 @@ async function main() {
   // Assign global sr and per-topic topicIndex, plus enrich topic counts
   const topicCounts = new Map(TOPICS.map(t => [t.id, { total: 0, coding: 0, mcq: 0 }]));
   const topicTitleMap = new Map(TOPICS.map(t => [t.id, t.title]));
-  const sourceCounts = { SET1: 0, SET2: 0, SET3: 0, SET6: 0, ST1: 0, ST2: 0 };
+  const sourceCounts = { SET1: 0, UNIQUE: 0, ST1: 0, ST2: 0 };
 
   const finalQuestions = deduped.map((q, idx) => {
     const c = topicCounts.get(q.topicId);
@@ -473,16 +498,25 @@ async function main() {
   const codingCount = finalQuestions.filter(q => q.type === 'Coding').length;
   const mcqCount = finalQuestions.filter(q => q.type === 'MCQ').length;
 
+  // Validate Coding Sprint IDs exist and are Coding-only
+  const finalById = new Map(finalQuestions.map(q => [q.id, q]));
+  for (const sid of CODING_SPRINT_IDS) {
+    const sq = finalById.get(sid);
+    if (!sq) throw new Error(`CODING_SPRINT_IDS references unknown question "${sid}"`);
+    if (sq.type !== 'Coding') throw new Error(`CODING_SPRINT_IDS must be Coding-only, got "${sid}" (${sq.type})`);
+  }
+
   const output = {
     meta: {
       app: 'TestSQL',
-      version: '3.0.0',
+      version: '3.1.0',
       generatedAt: new Date().toISOString(),
       total: finalQuestions.length,
       codingCount,
       mcqCount,
       topicCount: topicsOut.length,
       sources: sourceCounts,
+      sprintIds: CODING_SPRINT_IDS,
       duplicatesRemoved: duplicatesRemoved.length,
     },
     topics: topicsOut,

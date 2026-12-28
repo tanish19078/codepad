@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Automated verification suite for TestSQL:
- *  1. Schema & asset integrity of server/data/questions.json (12 topics, 237 questions, 24 images)
+ *  1. Schema & asset integrity of server/data/questions.json (12 topics, 251 questions, 24 images)
  *  2. Unit tests for server/services/mysql-runner.js
  *  3. HTTP server, anti-scraping guard, security, and bad-condition tests (runs offline too!)
  *  4. Parallelized live MySQL 8.0 integration & LRU cache speed tests (skip with --offline)
@@ -143,7 +143,8 @@ async function runHttpSecuritySuite() {
       assert.strictEqual(r.status, 200);
       assert(r.buf.length < 50_000, `Catalog too large: ${r.buf.length}B`);
       const data = JSON.parse(r.text);
-      assert.strictEqual(data.catalog.length, 237);
+      assert.strictEqual(data.catalog.length, 251);
+      assert(Array.isArray(data.meta.sprintIds) && data.meta.sprintIds.length === 20, 'Missing 20-question sprintIds in catalog meta');
       for (const item of data.catalog) {
         assert.strictEqual(item.statementMarkdown, undefined);
         assert.strictEqual(item.solution, undefined);
@@ -239,8 +240,28 @@ async function main() {
   check('Bank lives in server/data/questions.json (not public/)', () => {
     assert(!fs.existsSync(LEGACY_PUBLIC_BANK), 'public/data/questions.json must not exist');
     assert.strictEqual(bank.topics.length, 12);
-    assert.strictEqual(bank.questions.length, 237);
+    assert.strictEqual(bank.questions.length, 251);
     assert.strictEqual(bank.meta.total, bank.questions.length);
+  });
+
+  check('Unified UNIQUE source (Sets 2/3/4/6) and 20-question Coding-only Rapid Sprint cover all 11 coding topics', () => {
+    const allowedSources = new Set(['SET1', 'UNIQUE', 'ST1', 'ST2']);
+    for (const q of bank.questions) {
+      assert(allowedSources.has(q.source), `Unexpected source "${q.source}" on ${q.id}`);
+    }
+    assert(bank.meta.sources.UNIQUE >= 55, `Expected >=55 UNIQUE questions, got ${bank.meta.sources.UNIQUE}`);
+    const sprintIds = bank.meta.sprintIds || [];
+    assert.strictEqual(sprintIds.length, 20, `Expected 20 sprint IDs, got ${sprintIds.length}`);
+    assert.strictEqual(new Set(sprintIds).size, 20, 'Duplicate ID in sprintIds');
+    const qMap = new Map(bank.questions.map(q => [q.id, q]));
+    const sprintTopics = new Set();
+    for (const sid of sprintIds) {
+      const sq = qMap.get(sid);
+      assert(sq, `Unknown sprint ID ${sid}`);
+      assert.strictEqual(sq.type, 'Coding', `Sprint question ${sid} must be Coding-only`);
+      sprintTopics.add(sq.topicId);
+    }
+    assert.strictEqual(sprintTopics.size, 11, `Expected Sprint to cover all 11 coding topics, covered ${sprintTopics.size}`);
   });
 
   check('Unique IDs and sequential sr 1..N', () => {
@@ -268,9 +289,9 @@ async function main() {
     }
   });
 
-  check('All 126 Coding questions run live on MySQL 8.0 with verified expected outputs', () => {
+  check('All 140 Coding questions run live on MySQL 8.0 with verified expected outputs', () => {
     const coding = bank.questions.filter(q => q.type === 'Coding');
-    assert.strictEqual(coding.length, 126);
+    assert.strictEqual(coding.length, 140);
     for (const q of coding) {
       assert(q.statementMarkdown && q.statementMarkdown.length > 10, `Empty statement on ${q.id}`);
       assert(q.solution && q.solution.length > 5, `Empty solution on ${q.id}`);
@@ -348,7 +369,7 @@ async function main() {
     const qById = new Map(bank.questions.map(q => [q.id, q]));
 
     // Run live Paiza.IO tests in 2 bounded parallel batches (4x faster than sequential!)
-    const batch1 = ['ete-pq12', 'ete-pq21', 'ete-pq34', 'ete-pq44', 'set3-q11', 'set6-q41'];
+    const batch1 = ['ete-pq12', 'ete-pq21', 'ete-pq34', 'ete-pq44', 'set3-q11', 'set4-q15', 'set4-q16', 'set6-q41'];
     await Promise.all(
       batch1.map(id => {
         const q = qById.get(id);
@@ -360,7 +381,7 @@ async function main() {
     );
 
     const batch2 = [
-      ...['dbsta-q01', 'q91', 'q108', 'set2-q10', 'set3-q10', 'set6-q35'].map(id => {
+      ...['dbsta-q01', 'q91', 'q108', 'set2-q10', 'set3-q10', 'set4-q22', 'set6-q35'].map(id => {
         const q = qById.get(id);
         return checkAsync(`Live MySQL 8.0 ACCEPTED on ${id} (${q.evalMode || 'query'})`, async () => {
           const res = await judgeSqlQuestion({ question: q, code: q.solution, runAll: true });

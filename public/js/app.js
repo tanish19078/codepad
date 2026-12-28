@@ -5,7 +5,7 @@
 (function () {
   const S = window.TestSQLStorage;
   const $ = id => document.getElementById(id);
-  const SRC_LABEL = { SET1: 'Set 1', SET2: 'Set 2', SET3: 'Set 3', SET6: 'Set 6', ST1: 'ST1', ST2: 'ST2' };
+  const SRC_LABEL = { SET1: 'Set 1', UNIQUE: 'Unique Qs', ST1: 'ST1', ST2: 'ST2' };
   const isMobile = () => window.matchMedia('(max-width: 820px)').matches;
 
   const app = {
@@ -14,6 +14,9 @@
     topicMap: new Map(),
     catalog: [],
     catMap: new Map(),
+    sprintIds: [],
+    sprintSet: new Set(),
+    sprintList: [],
     detailCache: new Map(),
     inflight: new Map(),
     revealCache: new Map(),
@@ -222,6 +225,18 @@
     $('statMcqSolved').textContent = c.mcqSolved;
     $('statMcqTotal').textContent = `of ${mcqTotal} theory MCQs`;
 
+    const sprintTotal = app.sprintList.length;
+    if (sprintTotal) {
+      const sprintSolved = app.sprintList.reduce((n, q) => n + (S.getStatus(q.id) === 'solved' ? 1 : 0), 0);
+      const sprintPct = Math.round((sprintSolved / sprintTotal) * 100);
+      $('sprintProgressText').textContent = `${sprintSolved} / ${sprintTotal} solved`;
+      $('sprintProgressBar').style.width = `${sprintPct}%`;
+      $('startSprintBtn').textContent = sprintSolved === sprintTotal
+        ? 'Review Sprint'
+        : sprintSolved > 0 ? 'Resume Sprint' : 'Start Sprint';
+      $('viewSprintListBtn').textContent = `View ${sprintTotal} Qs`;
+    }
+
     const lastQ = app.catMap.get(S.getLastQuestionId());
     if (c.solved > 0 || lastQ) {
       $('heroSubtext').textContent = c.solved
@@ -242,7 +257,11 @@
     app.filtered = app.catalog.filter(item => {
       if (topic !== 'all' && item.topicId !== topic) return false;
       if (type !== 'all' && item.type !== type) return false;
-      if (source !== 'all' && item.source !== source) return false;
+      if (source === 'SPRINT') {
+        if (!app.sprintSet.has(item.id)) return false;
+      } else if (source !== 'all' && item.source !== source) {
+        return false;
+      }
       const st = S.getStatus(item.id);
       if (status === 'solved' && st !== 'solved') return false;
       if (status === 'pending' && st === 'solved') return false;
@@ -323,8 +342,11 @@
   /* -------------------- Workbench, Mobile Tabs & O(1) Sidebar -------------------- */
 
   const sectionLabel = () => {
+    if (app.filters.source === 'SPRINT') return 'Sprint';
     const t = app.topicMap.get(app.filters.topic);
-    return t ? `T-${String(t.order).padStart(2, '0')}` : 'Sec-A';
+    if (t) return `T-${String(t.order).padStart(2, '0')}`;
+    if (app.filters.source === 'UNIQUE') return 'Unique';
+    return 'Sec-A';
   };
 
   function setMobileTab(tab) {
@@ -954,6 +976,47 @@
       if (src.length) openQuestion(src[(Math.random() * src.length) | 0].id, app.filtered, sectionLabel());
     };
 
+    // Pre-warm question JSON + diagram images on hover/touch so opening any row is 0ms instant
+    const scheduleWarm = (id, immediate = false) => {
+      if (!id || app.detailCache.has(id) || app.inflight.has(id)) return;
+      const item = app.catMap.get(id);
+      if (item?.imgs?.length) preloadImgs(item.imgs);
+      clearTimeout(app.hoverTimer);
+      if (immediate) return prefetchIds([id]);
+      app.hoverTimer = setTimeout(() => prefetchIds([id]), 45);
+    };
+
+    const nextSprintTarget = () => app.sprintList.find(q => S.getStatus(q.id) !== 'solved') || app.sprintList[0];
+    $('startSprintBtn').addEventListener('pointerenter', () => {
+      const target = nextSprintTarget();
+      if (target) scheduleWarm(target.id, false);
+    });
+    $('startSprintBtn').addEventListener('touchstart', () => {
+      const target = nextSprintTarget();
+      if (target) scheduleWarm(target.id, true);
+    }, { passive: true });
+    $('startSprintBtn').onclick = () => {
+      const target = nextSprintTarget();
+      if (target) openQuestion(target.id, app.sprintList, 'Sprint');
+    };
+    $('viewSprintListBtn').onclick = () => {
+      app.filters.topic = 'all';
+      app.filters.type = 'all';
+      app.filters.source = 'SPRINT';
+      app.filters.status = 'all';
+      app.filters.search = '';
+      $('searchInput').value = '';
+      syncTopicSelects('all');
+      document.querySelectorAll('.chip-grp').forEach(grp => {
+        const val = app.filters[grp.dataset.filter];
+        grp.querySelectorAll('.chip').forEach(c => c.classList.toggle('active', c.dataset.val === val));
+      });
+      app.collapsed.clear();
+      S.setCollapsedTopics(app.collapsed);
+      renderDashboard();
+      $('filterResultSummary').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+
     let searchT = 0;
     $('searchInput').oninput = e => {
       app.filters.search = e.target.value;
@@ -975,15 +1038,6 @@
     $('expandAllTopicsBtn').onclick = () => { app.collapsed.clear(); S.setCollapsedTopics(app.collapsed); renderDashboard(); };
     $('collapseAllTopicsBtn').onclick = () => { app.topics.forEach(t => app.collapsed.add(t.id)); S.setCollapsedTopics(app.collapsed); renderDashboard(); };
 
-    // Pre-warm question JSON + diagram images on hover/touch so opening any row is 0ms instant
-    const scheduleWarm = (id, immediate = false) => {
-      if (!id || app.detailCache.has(id) || app.inflight.has(id)) return;
-      const item = app.catMap.get(id);
-      if (item?.imgs?.length) preloadImgs(item.imgs);
-      clearTimeout(app.hoverTimer);
-      if (immediate) return prefetchIds([id]);
-      app.hoverTimer = setTimeout(() => prefetchIds([id]), 45);
-    };
     const warmFromTarget = (target, immediate = false) => {
       const openEl = target.closest?.('[data-open]');
       if (openEl) return scheduleWarm(openEl.dataset.open, immediate);
@@ -1226,6 +1280,9 @@
       return q;
     });
     app.catMap = new Map(app.catalog.map(q => [q.id, q]));
+    app.sprintIds = Array.isArray(app.meta.sprintIds) ? app.meta.sprintIds : [];
+    app.sprintSet = new Set(app.sprintIds);
+    app.sprintList = app.sprintIds.map(id => app.catMap.get(id)).filter(Boolean);
     app.queue = app.catalog;
 
     const optsHtml = `<option value="all">All DBMS Topics (${app.catalog.length})</option>`
