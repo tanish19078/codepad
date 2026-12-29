@@ -1,6 +1,6 @@
 {
   "name": "testsql",
-  "version": "3.8.0",
+  "version": "3.9.0",
   "description": "TestSQL — DBMS & MySQL 8.0 Practice Platform with Testpad-style Interface and Browser Storage",
   "main": "server/index.js",
   "scripts": {

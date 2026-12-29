@@ -134,6 +134,26 @@ const cases = [
       assert(!html.includes('id="lightboxImg" src=""'), 'Empty src="" on lightboxImg triggers extra GET /');
     },
   },
+  {
+    id: 'eval-9-syntax-rev-easy-command-drills',
+    desc: 'Syntax Rev is a 32-question easy Coding-only section covering CREATE TABLE, INSERT, COPY, SELECT, GROUP BY, HAVING, subquery, and normalisation',
+    run() {
+      const bank = JSON.parse(fs.readFileSync(BANK_PATH, 'utf8'));
+      const syntaxIds = bank.meta.syntaxIds || [];
+      assert.strictEqual(syntaxIds.length, 32, `Expected 32 syntax IDs, got ${syntaxIds.length}`);
+      const byId = new Map(bank.questions.map(q => [q.id, q]));
+      for (const id of syntaxIds) {
+        const q = byId.get(id);
+        assert(q && q.type === 'Coding' && q.source === 'SYNTAX', `Invalid Syntax Rev ID: ${id}`);
+      }
+      for (const id of ['syn-01', 'syn-03', 'syn-copy', 'syn-select', 'syn-groupby', 'syn-11', 'syn-subquery', 'syn-2nf', 'syn-3nf']) {
+        assert(syntaxIds.includes(id), `Missing requested Syntax Rev drill ${id}`);
+      }
+      const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+      assert(html.includes('data-val="SYNTAX"'), 'Dashboard missing Syntax Rev chip');
+      assert(html.includes('id="syntaxBanner"'), 'Dashboard missing Syntax Rev banner');
+    },
+  },
 ];
 
 let pass = 0;

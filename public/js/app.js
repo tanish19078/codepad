@@ -5,7 +5,7 @@
 (function () {
   const S = window.TestSQLStorage;
   const $ = id => document.getElementById(id);
-  const SRC_LABEL = { 'SET1-6': 'Set 1–6', ST1: 'ST1', ST2: 'ST2' };
+  const SRC_LABEL = { SYNTAX: 'Syntax Rev', 'SET1-6': 'Set 1–6', ST1: 'ST1', ST2: 'ST2' };
   const isMobile = () => window.matchMedia('(max-width: 820px)').matches;
 
   const app = {
@@ -17,6 +17,9 @@
     sprintIds: [],
     sprintSet: new Set(),
     sprintList: [],
+    syntaxIds: [],
+    syntaxSet: new Set(),
+    syntaxList: [],
     detailCache: new Map(),
     inflight: new Map(),
     revealCache: new Map(),
@@ -250,6 +253,18 @@
       $('viewSprintListBtn').textContent = `View ${sprintTotal} Qs`;
     }
 
+    const syntaxTotal = app.syntaxList.length;
+    if (syntaxTotal) {
+      const syntaxSolved = app.syntaxList.reduce((n, q) => n + (S.getStatus(q.id) === 'solved' ? 1 : 0), 0);
+      const syntaxPct = Math.round((syntaxSolved / syntaxTotal) * 100);
+      $('syntaxProgressText').textContent = `${syntaxSolved} / ${syntaxTotal} solved`;
+      $('syntaxProgressBar').style.width = `${syntaxPct}%`;
+      $('startSyntaxBtn').textContent = syntaxSolved === syntaxTotal
+        ? 'Review Syntax Rev'
+        : syntaxSolved > 0 ? 'Resume Syntax Rev' : 'Start Syntax Rev';
+      $('viewSyntaxListBtn').textContent = `View ${syntaxTotal} Qs`;
+    }
+
     const lastQ = app.catMap.get(S.getLastQuestionId());
     if (c.solved > 0 || lastQ) {
       $('heroSubtext').textContent = c.solved
@@ -272,6 +287,8 @@
       if (type !== 'all' && item.type !== type) return false;
       if (source === 'SPRINT') {
         if (!app.sprintSet.has(item.id)) return false;
+      } else if (source === 'SYNTAX') {
+        if (!app.syntaxSet.has(item.id)) return false;
       } else if (source !== 'all' && item.source !== source) {
         return false;
       }
@@ -356,6 +373,7 @@
 
   const sectionLabel = () => {
     if (app.filters.source === 'SPRINT') return 'Sprint';
+    if (app.filters.source === 'SYNTAX') return 'Syntax Rev';
     const t = app.topicMap.get(app.filters.topic);
     if (t) return `T-${String(t.order).padStart(2, '0')}`;
     if (app.filters.source === 'SET1-6') return 'Set 1-6';
@@ -1083,6 +1101,37 @@
       $('filterResultSummary').scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
 
+    const nextSyntaxTarget = () => app.syntaxList.find(q => S.getStatus(q.id) !== 'solved') || app.syntaxList[0];
+    $('startSyntaxBtn').addEventListener('pointerenter', () => {
+      const target = nextSyntaxTarget();
+      if (target) scheduleWarm(target.id, false);
+    });
+    $('startSyntaxBtn').addEventListener('touchstart', () => {
+      const target = nextSyntaxTarget();
+      if (target) scheduleWarm(target.id, true);
+    }, { passive: true });
+    $('startSyntaxBtn').onclick = () => {
+      const target = nextSyntaxTarget();
+      if (target) openQuestion(target.id, app.syntaxList, 'Syntax Rev');
+    };
+    $('viewSyntaxListBtn').onclick = () => {
+      app.filters.topic = 'all';
+      app.filters.type = 'all';
+      app.filters.source = 'SYNTAX';
+      app.filters.status = 'all';
+      app.filters.search = '';
+      $('searchInput').value = '';
+      syncTopicSelects('all');
+      document.querySelectorAll('.chip-grp').forEach(grp => {
+        const val = app.filters[grp.dataset.filter];
+        grp.querySelectorAll('.chip').forEach(c => c.classList.toggle('active', c.dataset.val === val));
+      });
+      app.collapsed.clear();
+      S.setCollapsedTopics(app.collapsed);
+      renderDashboard();
+      $('filterResultSummary').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+
     let searchT = 0;
     $('searchInput').oninput = e => {
       app.filters.search = e.target.value;
@@ -1395,6 +1444,9 @@
     app.sprintIds = Array.isArray(app.meta.sprintIds) ? app.meta.sprintIds : [];
     app.sprintSet = new Set(app.sprintIds);
     app.sprintList = app.sprintIds.map(id => app.catMap.get(id)).filter(Boolean);
+    app.syntaxIds = Array.isArray(app.meta.syntaxIds) ? app.meta.syntaxIds : [];
+    app.syntaxSet = new Set(app.syntaxIds);
+    app.syntaxList = app.syntaxIds.map(id => app.catMap.get(id)).filter(Boolean);
     app.queue = app.catalog;
 
     const optsHtml = `<option value="all">All DBMS Topics (${app.catalog.length})</option>`

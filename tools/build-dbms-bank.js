@@ -30,6 +30,7 @@ const { ETE_CODING_STATEMENTS, ETE_MCQ_STATEMENTS } = require('./sources/ete-set
 const { CURATED_CODING, CURATED_MCQS } = require('./sources/curated-sets-2-3-6');
 const { SET4_CODING } = require('./sources/curated-set4');
 const { SET5_CODING, SET5_MCQS } = require('./sources/curated-set5');
+const { SYNTAX_CODING, SYNTAX_REV_IDS } = require('./sources/curated-syntax-rev');
 
 // 24 high-yield Coding-Only sprint questions covering all 11 coding DBMS syllabus topics
 const CODING_SPRINT_IDS = [
@@ -338,6 +339,34 @@ async function main() {
     images: extractImagesFromMarkdown(q.statementMarkdown),
   }));
 
+  const syntaxCoding = SYNTAX_CODING.map((q, idx) => ({
+    id: q.id,
+    sourceKey: q.id,
+    source: 'SYNTAX',
+    sourceLabel: 'Syntax Rev',
+    sourceOrder: q.sourceOrder || (idx + 1),
+    topicId: q.topicId,
+    subTopic: q.subTopic || '',
+    title: String(q.title || '').trim(),
+    shortTitle: String(q.title || '').split(':')[0].trim(),
+    type: 'Coding',
+    evalMode: q.evalMode || 'query',
+    norun: false,
+    pre: q.pre || undefined,
+    statementMarkdown: String(q.statementMarkdown || '').trim(),
+    headCode: String(q.headCode || '').trim(),
+    hint: String(q.hint || '').trim(),
+    solution: String(q.solution || '').trim(),
+    cases: (q.cases || []).map((c, caseIdx) => ({
+      label: c.label || `Sample Case ${caseIdx + 1}`,
+      mut: c.mut || '',
+      check: c.check || '',
+      expected: c.expected || '',
+      hidden: Boolean(c.hidden),
+    })),
+    images: extractImagesFromMarkdown(q.statementMarkdown),
+  }));
+
   const curatedMcqs = [...CURATED_MCQS, ...SET5_MCQS].map(q => ({
     id: q.id,
     sourceKey: q.id,
@@ -357,8 +386,8 @@ async function main() {
     images: extractImagesFromMarkdown(q.statementMarkdown),
   }));
 
-  // Generate & verify real MySQL 8.0 expected outputs for all runnable Set 1-6 coding questions
-  await generateEteExpected([...eteCoding, ...curatedCoding]);
+  // Generate & verify real MySQL 8.0 expected outputs for all runnable Set 1-6 + Syntax Rev coding questions
+  await generateEteExpected([...eteCoding, ...curatedCoding, ...syntaxCoding]);
 
   // Normalize ST1 (formerly DBSTA) / ST2 coding questions
   const st2Coding = (st2Bank.coding || []).map(q => {
@@ -418,7 +447,7 @@ async function main() {
   });
 
   // Merge all and deduplicate cleanly (keeping first occurrence: ETE -> SET2/3/6 -> DBSTA -> ST2)
-  const combined = [...eteCoding, ...curatedCoding, ...st2Coding, ...eteMcqs, ...curatedMcqs, ...st2Mcqs];
+  const combined = [...syntaxCoding, ...eteCoding, ...curatedCoding, ...st2Coding, ...eteMcqs, ...curatedMcqs, ...st2Mcqs];
   const seenSig = new Map();
   const deduped = [];
   const duplicatesRemoved = [];
@@ -436,7 +465,7 @@ async function main() {
   // Group and order strictly by TOPICS order; inside each topic:
   // Coding first (SET1-6 -> ST1 -> ST2, numeric), then MCQs (SET1-6 -> ST2, numeric)
   const topicOrderMap = new Map(TOPICS.map(t => [t.id, t.order]));
-  const sourceRank = { 'SET1-6': 1, ST1: 2, ST2: 3 };
+  const sourceRank = { SYNTAX: 0, 'SET1-6': 1, ST1: 2, ST2: 3 };
 
   deduped.sort((a, b) => {
     const ta = topicOrderMap.get(a.topicId) ?? 999;
@@ -452,7 +481,7 @@ async function main() {
   // Assign global sr and per-topic topicIndex, plus enrich topic counts
   const topicCounts = new Map(TOPICS.map(t => [t.id, { total: 0, coding: 0, mcq: 0 }]));
   const topicTitleMap = new Map(TOPICS.map(t => [t.id, t.title]));
-  const sourceCounts = { 'SET1-6': 0, ST1: 0, ST2: 0 };
+  const sourceCounts = { SYNTAX: 0, 'SET1-6': 0, ST1: 0, ST2: 0 };
 
   const finalQuestions = deduped.map((q, idx) => {
     const c = topicCounts.get(q.topicId);
@@ -512,6 +541,13 @@ async function main() {
     if (sq.type !== 'Coding') throw new Error(`CODING_SPRINT_IDS must be Coding-only, got "${sid}" (${sq.type})`);
   }
 
+  for (const sid of SYNTAX_REV_IDS) {
+    const sq = finalById.get(sid);
+    if (!sq) throw new Error(`SYNTAX_REV_IDS references unknown question "${sid}"`);
+    if (sq.type !== 'Coding') throw new Error(`SYNTAX_REV_IDS must be Coding-only, got "${sid}" (${sq.type})`);
+    if (sq.source !== 'SYNTAX') throw new Error(`SYNTAX_REV_IDS question "${sid}" must use source SYNTAX`);
+  }
+
   const output = {
     meta: {
       app: 'TestSQL',
@@ -523,6 +559,7 @@ async function main() {
       topicCount: topicsOut.length,
       sources: sourceCounts,
       sprintIds: CODING_SPRINT_IDS,
+      syntaxIds: SYNTAX_REV_IDS,
       duplicatesRemoved: duplicatesRemoved.length,
     },
     topics: topicsOut,

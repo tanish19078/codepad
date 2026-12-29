@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Automated verification suite for TestSQL:
- *  1. Schema & asset integrity of server/data/questions.json (12 topics, 263 questions, 24 images)
+ *  1. Schema & asset integrity of server/data/questions.json (12 topics, 295 questions, 24 images)
  *  2. Unit tests for server/services/mysql-runner.js
  *  3. HTTP server, anti-scraping guard, security, and bad-condition tests (runs offline too!)
  *  4. Parallelized live MySQL 8.0 integration & LRU cache speed tests (skip with --offline)
@@ -158,8 +158,9 @@ async function runHttpSecuritySuite() {
       assert(r.buf.length < 60_000, `Catalog too large: ${r.buf.length}B`);
       const data = JSON.parse(r.text);
       assert.strictEqual(data.meta.version, PKG_VERSION);
-      assert.strictEqual(data.catalog.length, 263);
+      assert.strictEqual(data.catalog.length, 295);
       assert(Array.isArray(data.meta.sprintIds) && data.meta.sprintIds.length === 24, 'Missing 24-question sprintIds in catalog meta');
+      assert(Array.isArray(data.meta.syntaxIds) && data.meta.syntaxIds.length === 32, 'Missing 32-question syntaxIds in catalog meta');
       for (const item of data.catalog) {
         assert.strictEqual(item.statementMarkdown, undefined);
         assert.strictEqual(item.solution, undefined);
@@ -273,17 +274,25 @@ async function main() {
   check('Bank lives in server/data/questions.json (not public/)', () => {
     assert(!fs.existsSync(LEGACY_PUBLIC_BANK), 'public/data/questions.json must not exist');
     assert.strictEqual(bank.topics.length, 12);
-    assert.strictEqual(bank.questions.length, 263);
+    assert.strictEqual(bank.questions.length, 295);
     assert.strictEqual(bank.meta.total, bank.questions.length);
   });
 
-  check('Merged SET1-6 source, residing ST1 questions, and 24-Q Coding-only Rapid Sprint cover all 11 coding topics', () => {
-    const allowedSources = new Set(['SET1-6', 'ST1', 'ST2']);
+  check('Merged SET1-6 source, residing ST1 questions, Syntax Rev drills, and 24-Q Coding-only Rapid Sprint cover all 11 coding topics', () => {
+    const allowedSources = new Set(['SYNTAX', 'SET1-6', 'ST1', 'ST2']);
     for (const q of bank.questions) {
       assert(allowedSources.has(q.source), `Unexpected source "${q.source}" on ${q.id}`);
     }
     assert(bank.meta.sources['SET1-6'] >= 125, `Expected >=125 SET1-6 questions, got ${bank.meta.sources['SET1-6']}`);
     assert.strictEqual(bank.meta.sources.ST1, 15, `Expected 15 residing ST1 questions, got ${bank.meta.sources.ST1}`);
+    assert.strictEqual(bank.meta.sources.SYNTAX, 32, `Expected 32 Syntax Rev questions, got ${bank.meta.sources.SYNTAX}`);
+    const syntaxIds = bank.meta.syntaxIds || [];
+    assert.strictEqual(syntaxIds.length, 32, `Expected 32 syntax IDs, got ${syntaxIds.length}`);
+    assert.strictEqual(new Set(syntaxIds).size, 32, 'Duplicate ID in syntaxIds');
+    const syntaxTitles = bank.questions.filter(q => q.source === 'SYNTAX').map(q => q.title).join(' | ');
+    for (const needle of ['CREATE TABLE', 'INSERT', 'COPY', 'SELECT', 'GROUP BY', 'HAVING', 'Subquery', '2NF', '3NF']) {
+      assert(syntaxTitles.includes(needle), `Syntax Rev missing requested command drill: ${needle}`);
+    }
     const sprintIds = bank.meta.sprintIds || [];
     assert.strictEqual(sprintIds.length, 24, `Expected 24 sprint IDs, got ${sprintIds.length}`);
     assert.strictEqual(new Set(sprintIds).size, 24, 'Duplicate ID in sprintIds');
@@ -323,9 +332,9 @@ async function main() {
     }
   });
 
-  check('All 145 Coding questions run live on MySQL 8.0 with verified expected outputs', () => {
+  check('All 177 Coding questions run live on MySQL 8.0 with verified expected outputs', () => {
     const coding = bank.questions.filter(q => q.type === 'Coding');
-    assert.strictEqual(coding.length, 145);
+    assert.strictEqual(coding.length, 177);
     for (const q of coding) {
       assert(q.statementMarkdown && q.statementMarkdown.length > 10, `Empty statement on ${q.id}`);
       assert(q.solution && q.solution.length > 5, `Empty solution on ${q.id}`);
@@ -417,6 +426,8 @@ async function main() {
       'ete-pq12', 'ete-pq21', 'ete-pq34', 'ete-pq44', 'set3-q11',
       'set4-q15', 'set4-q16', 'set4-q22', 'set5-q02', 'set5-q46',
       'dbsta-q01', 'q91', 'q108', 'set2-q10', 'set3-q10', 'set6-q35', 'set6-q41',
+      'syn-01', 'syn-copy', 'syn-select', 'syn-groupby', 'syn-11', 'syn-22',
+      'syn-subquery', 'syn-2nf', 'syn-3nf',
     ];
     for (let i = 0; i < liveIds.length; i += 5) {
       const slice = liveIds.slice(i, i + 5);
