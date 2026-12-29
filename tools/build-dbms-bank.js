@@ -18,6 +18,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
+const { version: APP_VERSION } = require('../package.json');
 const {
   buildScript,
   executeRawSql,
@@ -514,7 +515,7 @@ async function main() {
   const output = {
     meta: {
       app: 'TestSQL',
-      version: '3.2.0',
+      version: APP_VERSION,
       generatedAt: new Date().toISOString(),
       total: finalQuestions.length,
       codingCount,

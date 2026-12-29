@@ -13,13 +13,15 @@ const TOKEN_TTL_SEC = 12 * 3600;
 const SCRAPER_UA_RE = /\b(curl|wget|python-requests|python-urllib|urllib|scrapy|go-http-client|httpie|axios|node-fetch|undici|okhttp|java\/|libwww-perl|httrack|mechanize|phantomjs|headlesschrome|puppeteer|playwright|selenium|gptbot|claudebot|ccbot|bytespider|ahrefsbot|semrushbot)\b/i;
 
 const RATE_LIMITS = {
-  session: { limit: 30, windowMs: 60_000 },
-  catalog: { limit: 30, windowMs: 60_000 },
-  question: { limit: 45, windowMs: 60_000 },
-  reveal: { limit: 15, windowMs: 60_000 },
-  mcq: { limit: 60, windowMs: 60_000 },
-  sql: { limit: 25, windowMs: 60_000 },
+  session: { limit: 40, windowMs: 60_000 },
+  catalog: { limit: 60, windowMs: 60_000 },
+  question: { limit: 180, windowMs: 60_000 },
+  reveal: { limit: 20, windowMs: 60_000 },
+  mcq: { limit: 90, windowMs: 60_000 },
+  sql: { limit: 30, windowMs: 60_000 },
 };
+
+const IP_BACKSTOP_MULTIPLIER = 4;
 
 const buckets = new Map();
 
@@ -70,16 +72,14 @@ function isSameOrigin(req) {
   return true;
 }
 
-function checkRateLimit(req, bucketName) {
-  const cfg = RATE_LIMITS[bucketName] || RATE_LIMITS.question;
+function checkRateLimitKey(key, limit, windowMs) {
   const now = Date.now();
-  const key = `${bucketName}:${clientIp(req)}`;
   let hits = buckets.get(key) || [];
-  hits = hits.filter(t => now - t < cfg.windowMs);
+  hits = hits.filter(t => now - t < windowMs);
 
-  if (hits.length >= cfg.limit) {
+  if (hits.length >= limit) {
     buckets.set(key, hits);
-    const retryAfter = Math.max(1, Math.ceil((cfg.windowMs - (now - hits[0])) / 1000));
+    const retryAfter = Math.max(1, Math.ceil((windowMs - (now - hits[0])) / 1000));
     return { ok: false, retryAfter };
   }
 
@@ -91,6 +91,17 @@ function checkRateLimit(req, bucketName) {
     }
   }
   return { ok: true };
+}
+
+function checkRateLimit(req, bucketName, sessionNonce = '') {
+  const cfg = RATE_LIMITS[bucketName] || RATE_LIMITS.question;
+  if (sessionNonce) {
+    const sessRl = checkRateLimitKey(`s:${bucketName}:${sessionNonce}`, cfg.limit, cfg.windowMs);
+    if (!sessRl.ok) return sessRl;
+    // Generous per-IP backstop prevents abuse across freshly minted sessions on shared NAT Wi-Fi
+    return checkRateLimitKey(`ip:${bucketName}:${clientIp(req)}`, cfg.limit * IP_BACKSTOP_MULTIPLIER, cfg.windowMs);
+  }
+  return checkRateLimitKey(`ip:${bucketName}:${clientIp(req)}`, cfg.limit, cfg.windowMs);
 }
 
 function mintSessionToken(req) {
@@ -138,7 +149,8 @@ function guardApiRequest(req, bucketName) {
     return { ok: false, status: 401, error: 'Missing or expired session token. Reload the page to continue.' };
   }
 
-  const rl = checkRateLimit(req, bucketName);
+  const sessionNonce = cookieToken.split('.')[1] || '';
+  const rl = checkRateLimit(req, bucketName, sessionNonce);
   if (!rl.ok) return { ok: false, status: 429, retryAfter: rl.retryAfter, error: 'Rate limit exceeded. Please wait a moment.' };
   return { ok: true };
 }

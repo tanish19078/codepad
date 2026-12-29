@@ -38,6 +38,7 @@
     sessionToken: '',
     timerSec: S.getTimerSeconds(),
     timerPaused: false,
+    examMode: S.getExamMode(),
     toastId: 0,
     headCollapsed: false,
     loadSeq: 0,
@@ -89,6 +90,11 @@
     const r = await fetch(url, { credentials: 'same-origin', ...opts, headers });
     if (r.status === 401 && !retried) {
       await ensureSession(true);
+      return apiFetch(url, opts, true);
+    }
+    if (r.status === 429 && !retried) {
+      const waitMs = Math.min(5000, Math.max(500, (Number(r.headers.get('Retry-After')) || 1) * 1000));
+      await new Promise(resolve => setTimeout(resolve, waitMs));
       return apiFetch(url, opts, true);
     }
     const data = await r.json().catch(() => ({}));
@@ -412,7 +418,7 @@
     });
   }
 
-  const QCACHE_KEY = 'testsql-qcache-v2';
+  const QCACHE_KEY = 'testsql-qcache-v3';
   const QCACHE_MAX = 80;
 
   function hydrateDetailCache(ver) {
@@ -597,14 +603,10 @@
       $('solutionDetails').open = false;
 
       if (q.type === 'Coding') {
-        $('qAssistStack').classList.remove('hidden');
-        $('hintDetails').classList.toggle('hidden', !q.hint);
-        if (q.hint) $('qHintBody').innerHTML = q._hintHtml || (q._hintHtml = renderMd(q.hint));
-        $('solutionDetails').classList.remove('hidden');
-        const rev = app.revealCache.get(q.id);
-        $('qSolutionCode').innerHTML = rev ? window.highlightSql(rev.solution) : 'Expand to load model MySQL solution…';
+        syncAssistVisibility(q);
         renderCoding(q);
       } else {
+        $('qExamBadge').classList.toggle('hidden', !app.examMode);
         $('qAssistStack').classList.add('hidden');
         $('hintDetails').classList.add('hidden');
         $('solutionDetails').classList.add('hidden');
@@ -632,6 +634,33 @@
 
   /* -------------------- Coding Workbench & On-Demand Reveal -------------------- */
 
+  const isExamLocked = q => Boolean(app.examMode && q && S.getStatus(q.id) !== 'solved');
+  const hasAttempted = q => Boolean(q && S.getStatus(q.id) !== 'pending');
+
+  function syncAssistVisibility(q) {
+    $('qExamBadge').classList.toggle('hidden', !app.examMode);
+    if (!q || q.type !== 'Coding') return;
+    const locked = isExamLocked(q);
+    $('qAssistStack').classList.toggle('hidden', locked);
+    $('hintDetails').classList.toggle('hidden', locked || !q.hint);
+    if (!locked && q.hint) $('qHintBody').innerHTML = q._hintHtml || (q._hintHtml = renderMd(q.hint));
+    $('solutionDetails').classList.toggle('hidden', locked);
+    if (!locked) {
+      const rev = app.revealCache.get(q.id);
+      $('qSolutionCode').innerHTML = rev
+        ? window.highlightSql(rev.solution)
+        : (hasAttempted(q) ? 'Expand to load model MySQL solution…' : 'Try running your SQL first, or expand to reveal.');
+    }
+    const rev = app.revealCache.get(q.id);
+    if (locked) {
+      $('consoleExpectedPanel').innerHTML = '<div class="empty-msg">Expected output is hidden while <b>Exam Mode</b> is active (unlocks once solved).</div>';
+    } else if (rev) {
+      $('consoleExpectedPanel').innerHTML = renderRevealedCases(rev.cases);
+    } else {
+      $('consoleExpectedPanel').innerHTML = '<div class="empty-msg"><button type="button" class="mini-btn accent" data-reveal-exp="1">Reveal Expected Output</button></div>';
+    }
+  }
+
   function renderCoding(q) {
     $('codingPane').classList.remove('hidden');
     $('mcqPane').classList.add('hidden');
@@ -653,11 +682,7 @@
     }
 
     app.editor.setValue(S.getDraft(q.id));
-
-    const rev = app.revealCache.get(q.id);
-    $('consoleExpectedPanel').innerHTML = rev
-      ? renderRevealedCases(rev.cases)
-      : '<div class="empty-msg"><button type="button" class="mini-btn accent" data-reveal-exp="1">Reveal Expected Output</button></div>';
+    syncAssistVisibility(q);
 
     const prev = S.getLastVerdict(q.id);
     const v = $('consoleVerdict');
@@ -776,9 +801,11 @@
     S.markStatus(q.id, shouldSolve ? 'solved' : 'attempted', { verdict: res.verdict, passedCount: res.passedCount, totalCount: res.totalCount });
     $('qStatusBadge').classList.toggle('hidden', S.getStatus(q.id) !== 'solved');
     $('mobConsoleDot').classList.toggle('ok', ok);
+    syncAssistVisibility(q);
     syncSidebar();
     updateStats();
 
+    const hideExpected = isExamLocked(q);
     let html = '';
     if (ok) {
       html += `<div class="banner ok"><span><b>Accepted!</b> All ${res.totalCount} test case${res.totalCount > 1 ? 's' : ''} matched.</span>${hasNext() ? '<button type="button" class="mini-btn accent" data-next="1">Next Question &rarr;</button>' : ''}</div>`;
@@ -793,8 +820,8 @@
           <span>${c.passed ? 'Passed' : 'Mismatch'}</span>
         </div>
         <div class="case-grid">
-          <div><h5>Your Output</h5>${renderTsv(c.actual, c.passed ? undefined : c.expected)}</div>
-          <div><h5>Expected Output</h5>${renderTsv(c.expected)}</div>
+          <div><h5>Your Output</h5>${renderTsv(c.actual, (c.passed || hideExpected) ? undefined : c.expected)}</div>
+          ${hideExpected ? '<div><h5>Expected Output</h5><div class="empty-msg">Hidden in Exam Mode until solved.</div></div>' : `<div><h5>Expected Output</h5>${renderTsv(c.expected)}</div>`}
         </div>
       </div>`).join('');
     $('consoleResultsPanel').innerHTML = html;
@@ -820,17 +847,7 @@
     }
   }
 
-  /* -------------------- Instant + Server-Backed MCQ Workbench -------------------- */
-
-  function mcqCheckHash(id, choice) {
-    const s = `tsql-mcq-v1:${id}:${String(choice || '').trim().toUpperCase()}`;
-    let h = 0x811c9dc5;
-    for (let i = 0; i < s.length; i++) {
-      h ^= s.charCodeAt(i);
-      h = Math.imul(h, 0x01000193);
-    }
-    return (h >>> 0).toString(16).padStart(8, '0');
-  }
+  /* -------------------- Server-Graded MCQ Workbench (Warm Lambda + Retry Cache) -------------------- */
 
   function renderMcq(q) {
     $('codingPane').classList.add('hidden');
@@ -858,13 +875,11 @@
       $('mcqVerdictBadge').textContent = res.correct ? '✓ Spot on!' : '✗ Not quite';
       $('mcqCorrectLabel').textContent = res.answer ? `· Correct answer: ${res.answer}` : '';
       $('mcqNextBtn').classList.toggle('hidden', !res.correct || !hasNext());
-      $('mcqExplanationBody').innerHTML = res.explanation
-        ? renderMd(res.explanation)
-        : (res._loadingExp ? '<span class="mcq-note">Loading explanation…</span>' : '');
+      $('mcqExplanationBody').innerHTML = renderMd(res.explanation || '');
       $('mcqSavedNote').textContent = res.correct ? 'Marked solved in browser storage.' : 'Review the explanation or try again.';
     } else {
       fb.className = 'mcq-fb hidden';
-      $('mcqSavedNote').textContent = sel ? `Option ${sel} selected — click submit to check.` : 'Pick an option and submit to check instantly.';
+      $('mcqSavedNote').textContent = sel ? `Option ${sel} selected — click submit to check.` : 'Pick an option and submit to check.';
     }
   }
 
@@ -899,43 +914,9 @@
       }, true);
     }
 
-    // 0ms instant true/false check using salted per-question hash from /api/question
-    const hasHash = typeof q.checkHash === 'string' && q.checkHash.length === 8;
-    if (hasHash) {
-      const correct = mcqCheckHash(q.id, choice) === q.checkHash;
-      applyMcqVerdict(q, {
-        id: q.id,
-        choice,
-        correct,
-        answer: correct ? choice : '',
-        explanation: '',
-        _loadingExp: true,
-      }, true);
-
-      // Hydrate explanation & answer in background via warm /api/question lambda (no cold start)
-      apiFetch('/api/question', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ questionId: q.id, choice }),
-      }).then(srv => {
-        app.mcqExplainCache.set(q.id, { answer: srv.answer, explanation: srv.explanation || '' });
-        if (S.getMcqChoice(q.id) === choice) {
-          S.setMcqResult(q.id, srv);
-          if (app.cur?.id === q.id) renderMcq(q);
-        }
-      }).catch(() => {
-        const curRes = S.getMcqResult(q.id);
-        if (curRes && curRes._loadingExp) {
-          const clean = { ...curRes, _loadingExp: false };
-          S.setMcqResult(q.id, clean);
-          if (app.cur?.id === q.id) renderMcq(q);
-        }
-      });
-      return;
-    }
-
-    // Fallback when checkHash is unavailable
-    $('submitMcqBtn').disabled = true;
+    const btn = $('submitMcqBtn');
+    btn.disabled = true;
+    btn.textContent = 'checking…';
     try {
       const res = await apiFetch('/api/question', {
         method: 'POST',
@@ -947,7 +928,8 @@
     } catch (err) {
       toast(err.message);
     } finally {
-      $('submitMcqBtn').disabled = false;
+      btn.disabled = false;
+      btn.textContent = 'submit';
     }
   }
 
@@ -1008,6 +990,15 @@
       S.setTheme(next); applyTheme(next);
       $('settingsDropdown').classList.add('hidden');
     };
+    $('examModeToggleBtn').onclick = () => {
+      app.examMode = !app.examMode;
+      S.setExamMode(app.examMode);
+      applyExamMode();
+      $('settingsDropdown').classList.add('hidden');
+      if (app.cur?.type === 'Coding') syncAssistVisibility(app.cur);
+      else $('qExamBadge').classList.toggle('hidden', !app.examMode);
+      toast(app.examMode ? 'Exam Mode ON — hints & solutions hidden until solved' : 'Exam Mode OFF — Practice Mode');
+    };
     $('exportProgressBtn').onclick = () => {
       const a = Object.assign(document.createElement('a'), {
         href: URL.createObjectURL(new Blob([S.exportJson()], { type: 'application/json' })),
@@ -1024,7 +1015,9 @@
       try {
         S.importJson(await f.text());
         app.collapsed = S.getCollapsedTopics();
+        app.examMode = S.getExamMode();
         applyTheme(S.getTheme());
+        applyExamMode();
         app.view === 'dashboard' ? renderDashboard() : openQuestion(app.cur.id, app.queue, undefined, false);
         toast('Backup restored');
       } catch (err) { toast('Import failed: ' + err.message); }
@@ -1200,22 +1193,20 @@
       if (e.target.closest('[data-next]')) stepQuestion(1);
     };
 
-    // Lazy server reveal when user opens Model Solution or clicks Reveal Expected
-    $('solutionDetails').addEventListener('toggle', async () => {
-      if (!$('solutionDetails').open || !app.cur || app.cur.type !== 'Coding') return;
-      if (app.revealCache.has(app.cur.id)) return;
+    const revealSolutionNow = async () => {
+      if (!app.cur || app.cur.type !== 'Coding') return;
       $('qSolutionCode').textContent = 'Loading model solution…';
       try {
         const rev = await ensureReveal(app.cur.id);
         $('qSolutionCode').innerHTML = window.highlightSql(rev.solution);
-        $('consoleExpectedPanel').innerHTML = renderRevealedCases(rev.cases);
+        if (!isExamLocked(app.cur)) $('consoleExpectedPanel').innerHTML = renderRevealedCases(rev.cases);
       } catch (err) {
         $('qSolutionCode').textContent = err.message;
       }
-    });
+    };
 
-    $('consoleExpectedPanel').onclick = async e => {
-      if (!e.target.closest('[data-reveal-exp]') || !app.cur) return;
+    const revealExpectedNow = async () => {
+      if (!app.cur || app.cur.type !== 'Coding') return;
       $('consoleExpectedPanel').innerHTML = '<div class="empty-msg">Loading expected output…</div>';
       try {
         const rev = await ensureReveal(app.cur.id);
@@ -1226,8 +1217,35 @@
       }
     };
 
+    // Lazy server reveal with attempt-nudge guard in Practice Mode & hard lock in Exam Mode
+    $('solutionDetails').addEventListener('toggle', () => {
+      if (!$('solutionDetails').open || !app.cur || app.cur.type !== 'Coding') return;
+      if (isExamLocked(app.cur)) { $('solutionDetails').open = false; return; }
+      if (app.revealCache.has(app.cur.id)) return;
+      if (!hasAttempted(app.cur)) {
+        $('qSolutionCode').innerHTML = '<div class="reveal-guard"><span>No SQL attempt yet — try running a query first, or reveal anyway.</span><button type="button" class="mini-btn accent" data-force-sol="1">Reveal anyway</button></div>';
+        return;
+      }
+      revealSolutionNow();
+    });
+
+    $('qSolutionCode').onclick = e => {
+      if (e.target.closest('[data-force-sol]')) revealSolutionNow();
+    };
+
+    $('consoleExpectedPanel').onclick = e => {
+      if (!app.cur || isExamLocked(app.cur)) return;
+      if (e.target.closest('[data-force-exp]')) return revealExpectedNow();
+      if (!e.target.closest('[data-reveal-exp]')) return;
+      if (!hasAttempted(app.cur) && !app.revealCache.has(app.cur.id)) {
+        $('consoleExpectedPanel').innerHTML = '<div class="empty-msg"><div class="reveal-guard"><span>Try running your SQL first before peeking at expected rows.</span><button type="button" class="mini-btn accent" data-force-exp="1">Reveal anyway</button></div></div>';
+        return;
+      }
+      revealExpectedNow();
+    };
+
     $('copySolutionBtn').onclick = async () => {
-      if (!app.cur) return;
+      if (!app.cur || isExamLocked(app.cur)) return;
       try {
         const rev = await ensureReveal(app.cur.id);
         navigator.clipboard.writeText(rev.solution).catch(() => {});
@@ -1235,7 +1253,7 @@
       } catch (err) { toast(err.message); }
     };
     $('loadSolutionBtn').onclick = async () => {
-      if (!app.cur) return;
+      if (!app.cur || isExamLocked(app.cur)) return;
       try {
         const rev = await ensureReveal(app.cur.id);
         app.editor.setValue(rev.solution);
@@ -1289,8 +1307,12 @@
     $('submitMcqBtn').onclick = submitMcq;
 
     // Lightbox & Split Gutter
-    $('lightboxCloseBtn').onclick = () => $('imageLightbox').classList.add('hidden');
-    $('imageLightbox').onclick = e => { if (e.target === $('imageLightbox')) $('imageLightbox').classList.add('hidden'); };
+    const closeLightbox = () => {
+      $('imageLightbox').classList.add('hidden');
+      $('lightboxImg').removeAttribute('src');
+    };
+    $('lightboxCloseBtn').onclick = closeLightbox;
+    $('imageLightbox').onclick = e => { if (e.target === $('imageLightbox')) closeLightbox(); };
 
     let drag = false;
     $('splitGutter').onmousedown = e => { e.preventDefault(); drag = true; $('splitGutter').classList.add('dragging'); document.body.style.cursor = 'col-resize'; };
@@ -1301,19 +1323,30 @@
     });
     window.addEventListener('mouseup', () => { if (drag) { drag = false; $('splitGutter').classList.remove('dragging'); document.body.style.cursor = ''; } });
 
-    // Browser Back/Forward hash navigation
-    window.addEventListener('hashchange', () => {
+    // Browser Back/Forward hash navigation (handles reopen to same #q= and unknown IDs cleanly)
+    const parseHashQuestionId = () => {
       const m = location.hash.match(/^#q=(.+)$/);
-      if (m) {
-        const id = decodeURIComponent(m[1]);
-        if (app.catMap.has(id) && app.cur?.id !== id) openQuestion(id, app.queue, undefined, false);
-      } else if (app.view !== 'dashboard') {
-        setView('dashboard', false);
+      if (!m) return null;
+      try { return decodeURIComponent(m[1]); } catch { return '__invalid__'; }
+    };
+    window.addEventListener('hashchange', () => {
+      const id = parseHashQuestionId();
+      if (id !== null) {
+        if (!app.catMap.has(id)) {
+          toast('Question not found');
+          history.replaceState(null, '', '#dashboard');
+          return setView('dashboard', false);
+        }
+        if (app.view !== 'workbench' || app.cur?.id !== id) {
+          openQuestion(id, app.queue, undefined, false);
+        }
+        return;
       }
+      if (app.view !== 'dashboard') setView('dashboard', false);
     });
 
     window.addEventListener('keydown', e => {
-      if (e.key === 'Escape' && !$('imageLightbox').classList.contains('hidden')) return $('imageLightbox').classList.add('hidden');
+      if (e.key === 'Escape' && !$('imageLightbox').classList.contains('hidden')) return closeLightbox();
       if (app.view === 'workbench' && e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
         e.preventDefault(); stepQuestion(e.key === 'ArrowRight' ? 1 : -1);
       }
@@ -1325,8 +1358,14 @@
     $('themeToggleBtn').textContent = t === 'dark' ? 'Light Theme' : 'Dark Theme';
   }
 
+  function applyExamMode() {
+    $('examModeToggleBtn').textContent = app.examMode ? 'Exam Mode: On' : 'Exam Mode: Off';
+    $('qExamBadge').classList.toggle('hidden', !app.examMode);
+  }
+
   async function init() {
     applyTheme(S.getTheme());
+    applyExamMode();
     $('sessionTimer').textContent = fmtTime(app.timerSec);
     setInterval(() => {
       if (app.timerPaused || document.hidden) return;
@@ -1370,8 +1409,14 @@
     updateStats();
 
     const m = location.hash.match(/^#q=(.+)$/);
-    if (m && app.catMap.has(decodeURIComponent(m[1]))) {
-      return openQuestion(decodeURIComponent(m[1]), app.filtered.length ? app.filtered : app.catalog, sectionLabel(), false);
+    if (m) {
+      let id = '';
+      try { id = decodeURIComponent(m[1]); } catch { id = ''; }
+      if (app.catMap.has(id)) {
+        return openQuestion(id, app.filtered.length ? app.filtered : app.catalog, sectionLabel(), false);
+      }
+      toast('Question not found');
+      history.replaceState(null, '', '#dashboard');
     }
     setView('dashboard', false);
   }

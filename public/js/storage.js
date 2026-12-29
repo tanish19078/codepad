@@ -10,6 +10,7 @@
   const blank = () => ({
     version: 1,
     theme: 'light',
+    examMode: false,
     lastQuestionId: null,
     activeTopic: 'all',
     collapsedTopics: [],
@@ -108,6 +109,8 @@
 
     getTheme: () => (state.theme === 'dark' ? 'dark' : 'light'),
     setTheme(t) { state.theme = t === 'dark' ? 'dark' : 'light'; persistNow(); },
+    getExamMode: () => Boolean(state.examMode),
+    setExamMode(v) { state.examMode = Boolean(v); persistNow(); },
     getLastQuestionId: () => state.lastQuestionId,
     setLastQuestionId(id) { state.lastQuestionId = id; persistNow(); },
     getActiveTopic: () => state.activeTopic || 'all',
@@ -127,7 +130,8 @@
     },
     resetAll() {
       const keepTheme = state.theme;
-      state = { ...blank(), theme: keepTheme };
+      const keepExam = state.examMode;
+      state = { ...blank(), theme: keepTheme, examMode: keepExam };
       persistNow();
     },
   };

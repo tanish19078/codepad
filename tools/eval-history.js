@@ -114,6 +114,26 @@ const cases = [
       assert.strictEqual(topics.size, 11, `Sprint must cover all 11 coding topics, got ${topics.size}`);
     },
   },
+  {
+    id: 'eval-8-audit-hardening-no-store-csp-version-parity',
+    desc: 'Audit hardening: no-store + Vary on /api/bank & /api/question, no MCQ checkHash leak, strict CSP, unified version, and clean lightbox/favicon',
+    run() {
+      const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+      const bank = JSON.parse(fs.readFileSync(BANK_PATH, 'utf8'));
+      assert.strictEqual(bank.meta.version, pkg.version, 'Bank version mismatch with package.json');
+      const apiRoute = fs.readFileSync(path.join(ROOT, 'server', 'routes', 'api.js'), 'utf8');
+      assert(!apiRoute.includes('checkHash'), 'server/routes/api.js must not leak MCQ checkHash');
+      assert(apiRoute.includes("Vary: 'X-TestSQL-Token, Cookie'"), 'Missing Vary header on guarded GET routes');
+      const vercelCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
+      const allHeaders = (vercelCfg.headers || []).flatMap(h => h.headers || []);
+      const csp = allHeaders.find(h => h.key === 'Content-Security-Policy')?.value || '';
+      assert(csp.includes("default-src 'self'") && !/script-src[^;]*'unsafe-inline'/.test(csp), `Bad Vercel CSP: ${csp}`);
+      assert(!JSON.stringify(vercelCfg.headers).includes('immutable'), 'Wildcard image header must not use immutable (caches 404s)');
+      assert(fs.existsSync(path.join(ROOT, 'public', 'favicon.ico')), 'Missing public/favicon.ico');
+      const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+      assert(!html.includes('id="lightboxImg" src=""'), 'Empty src="" on lightboxImg triggers extra GET /');
+    },
+  },
 ];
 
 let pass = 0;

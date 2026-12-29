@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { version: APP_VERSION } = require('../../package.json');
 const { runCustomSql, judgeSqlQuestion } = require('../services/mysql-runner');
 const { mintSessionToken, guardSessionMint, guardApiRequest } = require('../middleware/guard');
 
@@ -58,22 +59,12 @@ function getHealth() {
   return {
     status: 'ok',
     app: 'TestSQL',
-    version: '3.1.0',
+    version: APP_VERSION,
     engine: process.env.MYSQL_LOCAL_CMD || process.env.MYSQL_HOST ? 'mysql-local' : 'mysql-8.0-paiza',
     totalQuestions: bank.questions?.length || 0,
     codingCount: bank.meta?.codingCount || 0,
     mcqCount: bank.meta?.mcqCount || 0,
   };
-}
-
-function mcqCheckHash(id, answer) {
-  const s = `tsql-mcq-v1:${id}:${String(answer || '').trim().toUpperCase()}`;
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return (h >>> 0).toString(16).padStart(8, '0');
 }
 
 /**
@@ -101,7 +92,6 @@ function getPublicQuestion(id) {
     base.caseLabels = (q.cases || []).map((c, i) => c.label || (i === 0 ? 'Sample Case 1' : `Test Case ${i + 1}`));
   } else {
     base.options = q.options || [];
-    base.checkHash = mcqCheckHash(q.id, q.answer);
   }
   return base;
 }
@@ -275,14 +265,13 @@ async function handleApi(req, res) {
 
   if (req.method === 'GET' && urlPath === '/api/bank') {
     if (!applyGuard(req, res, 'catalog')) return;
-    return sendJson(res, 200, getCatalog(), { 'Cache-Control': 'private, max-age=120' });
+    return sendJson(res, 200, getCatalog(), { 'Cache-Control': 'no-store', Vary: 'X-TestSQL-Token, Cookie' });
   }
 
   if (req.method === 'GET' && urlPath === '/api/question') {
     if (!applyGuard(req, res, 'question')) return;
     const out = handleQuestionQuery(parsedUrl.searchParams);
-    const hdrs = out.status === 200 ? { 'Cache-Control': 'private, max-age=600' } : {};
-    return sendJson(res, out.status, out.payload, hdrs);
+    return sendJson(res, out.status, out.payload, { 'Cache-Control': 'no-store', Vary: 'X-TestSQL-Token, Cookie' });
   }
 
   if (req.method === 'POST' && urlPath === '/api/question/reveal') {

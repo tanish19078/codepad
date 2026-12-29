@@ -16,6 +16,5 @@ module.exports = (req, res) => {
   if (req.query?.id && !sp.has('id')) sp.set('id', req.query.id);
   if (req.query?.ids && !sp.has('ids')) sp.set('ids', req.query.ids);
   const out = handleQuestionQuery(sp);
-  const hdrs = out.status === 200 ? { 'Cache-Control': 'private, max-age=600' } : {};
-  return sendJson(res, out.status, out.payload, hdrs);
+  return sendJson(res, out.status, out.payload, { 'Cache-Control': 'no-store', Vary: 'X-TestSQL-Token, Cookie' });
 };

@@ -21,6 +21,7 @@ const {
 } = require('../server/services/mysql-runner');
 const { server } = require('../server/index');
 const { resetRateLimits } = require('../server/middleware/guard');
+const { version: PKG_VERSION } = require('../package.json');
 
 const ROOT = path.join(__dirname, '..');
 const BANK_PATH = path.join(ROOT, 'server', 'data', 'questions.json');
@@ -80,16 +81,25 @@ async function runHttpSecuritySuite() {
   const UA_BROWSER = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1';
 
   try {
-    await checkAsync('GET / returns 200 with ETag, security headers, mobile tabs, and 304 on repeat', async () => {
+    await checkAsync('GET / returns 200 with ETag, CSP, security headers, mobile tabs, and 304 on repeat', async () => {
       const r1 = await httpReq(port, 'GET', '/', { 'User-Agent': UA_BROWSER, 'Accept-Encoding': 'gzip' });
       assert.strictEqual(r1.status, 200);
       assert(r1.headers.etag, 'Missing ETag');
       assert.strictEqual(r1.headers['content-encoding'], 'gzip');
       assert(r1.headers['x-robots-tag'].includes('noindex'));
       assert.strictEqual(r1.headers['x-content-type-options'], 'nosniff');
+      const csp = String(r1.headers['content-security-policy'] || '');
+      assert(csp.includes("default-src 'self'") && csp.includes("script-src 'self'"), `Bad CSP: ${csp}`);
+      assert(!/script-src[^;]*'unsafe-inline'/.test(csp), `CSP must not allow unsafe-inline scripts: ${csp}`);
 
       const r2 = await httpReq(port, 'GET', '/', { 'User-Agent': UA_BROWSER, 'If-None-Match': r1.headers.etag });
       assert.strictEqual(r2.status, 304);
+
+      const rFav = await httpReq(port, 'GET', '/favicon.ico', { 'User-Agent': UA_BROWSER });
+      assert.strictEqual(rFav.status, 200);
+      const rMissImg = await httpReq(port, 'GET', '/images/st2/missing.png', { 'User-Agent': UA_BROWSER });
+      assert.strictEqual(rMissImg.status, 404);
+      assert.strictEqual(rMissImg.headers['cache-control'], 'no-store');
     });
 
     await checkAsync('GET /data/questions.json returns 404 (no bulk public dump)', async () => {
@@ -110,7 +120,7 @@ async function runHttpSecuritySuite() {
       assert.strictEqual(rBad.status, 400);
     });
 
-    await checkAsync('Anti-scraping blocks curl/python UAs (403), cross-origin (403), and unauthenticated API calls (401)', async () => {
+    await checkAsync('Anti-scraping blocks curl/python UAs (403), cross-origin (403), and unauthenticated/fake-token GETs (401)', async () => {
       const rCurl = await httpReq(port, 'GET', '/api/bank', { 'User-Agent': 'curl/8.7.1' });
       assert.strictEqual(rCurl.status, 403);
       const rPy = await httpReq(port, 'GET', '/api/session', { 'User-Agent': 'python-requests/2.31.0' });
@@ -119,6 +129,8 @@ async function runHttpSecuritySuite() {
       assert.strictEqual(rCross.status, 403);
       const rNoTok = await httpReq(port, 'GET', '/api/bank', { 'User-Agent': UA_BROWSER });
       assert.strictEqual(rNoTok.status, 401);
+      const rFakeTok = await httpReq(port, 'GET', '/api/question?id=ete-pq1', { 'User-Agent': UA_BROWSER, 'X-TestSQL-Token': 'fake.token.123' });
+      assert.strictEqual(rFakeTok.status, 401);
     });
 
     // Mint valid browser session once for authorized API tests
@@ -138,11 +150,14 @@ async function runHttpSecuritySuite() {
       'X-TestSQL-Token': token,
     };
 
-    await checkAsync('GET /api/bank returns compact catalog (<60KB) with zero prose, answers, or solutions', async () => {
+    await checkAsync('GET /api/bank returns compact no-store catalog (<60KB) with unified version and zero secrets', async () => {
       const r = await httpReq(port, 'GET', '/api/bank', authHeaders);
       assert.strictEqual(r.status, 200);
+      assert.strictEqual(r.headers['cache-control'], 'no-store');
+      assert(String(r.headers.vary || '').includes('X-TestSQL-Token'), 'Missing Vary: X-TestSQL-Token');
       assert(r.buf.length < 60_000, `Catalog too large: ${r.buf.length}B`);
       const data = JSON.parse(r.text);
+      assert.strictEqual(data.meta.version, PKG_VERSION);
       assert.strictEqual(data.catalog.length, 263);
       assert(Array.isArray(data.meta.sprintIds) && data.meta.sprintIds.length === 24, 'Missing 24-question sprintIds in catalog meta');
       for (const item of data.catalog) {
@@ -150,11 +165,17 @@ async function runHttpSecuritySuite() {
         assert.strictEqual(item.solution, undefined);
         assert.strictEqual(item.answer, undefined);
       }
+
+      const rHealth = await httpReq(port, 'GET', '/api/health', { 'User-Agent': UA_BROWSER });
+      assert.strictEqual(rHealth.status, 200);
+      assert.strictEqual(JSON.parse(rHealth.text).version, PKG_VERSION);
     });
 
-    await checkAsync('GET /api/question returns single question without leaking solution, expected, or MCQ answer', async () => {
+    await checkAsync('GET /api/question returns no-store single question without leaking solution, answer, or checkHash', async () => {
       const rCode = await httpReq(port, 'GET', '/api/question?id=ete-pq8', authHeaders);
       assert.strictEqual(rCode.status, 200);
+      assert.strictEqual(rCode.headers['cache-control'], 'no-store');
+      assert(String(rCode.headers.vary || '').includes('X-TestSQL-Token'), 'Missing Vary header');
       const qCode = JSON.parse(rCode.text);
       assert(qCode.statementMarkdown && qCode.headCode);
       assert.strictEqual(qCode.solution, undefined);
@@ -166,7 +187,13 @@ async function runHttpSecuritySuite() {
       assert.strictEqual(qMcq.options.length, 4);
       assert.strictEqual(qMcq.answer, undefined);
       assert.strictEqual(qMcq.explanation, undefined);
-      assert(/^[0-9a-f]{8}$/.test(qMcq.checkHash), `Invalid checkHash: ${qMcq.checkHash}`);
+      assert.strictEqual(qMcq.checkHash, undefined);
+
+      // Ordinary rapid browsing (60 question reads in a session) must not hit 429
+      for (let i = 0; i < 60; i++) {
+        const rFast = await httpReq(port, 'GET', '/api/question?id=ete-pq8', authHeaders);
+        assert.strictEqual(rFast.status, 200, `Unexpected status ${rFast.status} on read #${i + 1}`);
+      }
 
       // Bounded neighbor batch (<=4 IDs) works without leaking secrets; >4 rejected with 400
       const rBatch = await httpReq(port, 'GET', '/api/question?ids=ete-pq8,ete-mcq-1', authHeaders);
@@ -213,7 +240,7 @@ async function runHttpSecuritySuite() {
       assert.strictEqual(r404.status, 404);
     });
 
-    await checkAsync('POST /api/question/reveal works and enforces per-IP rate limit (429)', async () => {
+    await checkAsync('POST /api/question/reveal works and enforces per-session rate limit (429)', async () => {
       const postHdrs = { ...authHeaders, 'Content-Type': 'application/json' };
       const body = JSON.stringify({ questionId: 'ete-pq8' });
       const first = await httpReq(port, 'POST', '/api/question/reveal', postHdrs, body);
@@ -221,7 +248,7 @@ async function runHttpSecuritySuite() {
       assert(JSON.parse(first.text).solution.includes('SELECT'));
 
       let hit429 = false;
-      for (let i = 0; i < 16; i++) {
+      for (let i = 0; i < 22; i++) {
         const r = await httpReq(port, 'POST', '/api/question/reveal', postHdrs, body);
         if (r.status === 429) {
           assert(r.headers['retry-after'], 'Missing Retry-After on 429');
@@ -318,6 +345,16 @@ async function main() {
       assert(['A', 'B', 'C', 'D'].includes(q.answer), `Invalid answer "${q.answer}" on ${q.id}`);
       assert(q.explanation && q.explanation.length > 10, `Empty explanation on ${q.id}`);
     }
+  });
+
+  check('Unified version matches package.json, bank meta, and index.html assets; PQ1 hint matches DECIMAL(3,1)', () => {
+    assert.strictEqual(bank.meta.version, PKG_VERSION);
+    const html = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
+    assert(html.includes(`style.css?v=${PKG_VERSION}`), 'index.html CSS version drift');
+    assert(html.includes(`app.js?v=${PKG_VERSION}`), 'index.html JS version drift');
+    assert(!html.includes('id="lightboxImg" src=""'), 'lightboxImg must not have empty src=""');
+    const pq1 = bank.questions.find(q => q.id === 'ete-pq1');
+    assert(pq1 && pq1.hint.includes('DECIMAL(3,1)') && !pq1.hint.includes('DECIMAL(2,1)'), `Bad PQ1 hint: ${pq1?.hint}`);
   });
 
   check('All referenced ST2 diagram images exist on disk under public/', () => {

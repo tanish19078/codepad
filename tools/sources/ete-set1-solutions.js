@@ -98,7 +98,7 @@ const ETE_CODING = {
     subTopic: 'CREATE TABLE & Constraints',
     displayTitle: 'ETE PQ1: Create Suppliers Table with Constraints',
     evalMode: 'each',
-    hint: 'Use AUTO_INCREMENT on supplier_id, NOT NULL on supplier_name, CHAR(10) UNIQUE on phone, DEFAULT \'Mohali\' on city, and DECIMAL(2,1) or DECIMAL(3,1) on rating.',
+    hint: 'Use AUTO_INCREMENT on supplier_id, NOT NULL on supplier_name, CHAR(10) UNIQUE on phone, DEFAULT \'Mohali\' on city, and DECIMAL(3,1) on rating.',
     solution: `CREATE TABLE suppliers (
   supplier_id INT AUTO_INCREMENT PRIMARY KEY,
   supplier_name VARCHAR(50) NOT NULL,
