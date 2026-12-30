@@ -2,7 +2,7 @@
 
 ## Low-Risk vs. Human-Gated Changes
 - **Low-risk (autonomous with tests):** UI/CSS polish, mobile responsiveness, test speedups, caching, docs, question bank fixes verified by `npm test`.
-- **Human-gated (require explicit approval):** Changing GitHub repo visibility (`public` ↔ `private`), adding authentication/billing, rotating production secrets, deleting archived question banks (`docs/archive/`, `dbms rev/`), or loosening API guardrails/rate limits.
+- **Human-gated (require explicit approval):** Changing GitHub repo visibility (`public` ↔ `private`), adding authentication/billing, rotating production secrets, deleting archived question banks (`docs/archive/`), or loosening API guardrails/rate limits.
 
 ## Threat Model & Controls
 
@@ -28,5 +28,5 @@
   - Naive automated scripts (`curl`, `wget`, `python-requests`, `scrapy`, cross-origin fetches) via HMAC-signed `HttpOnly; SameSite=Strict` session tokens, same-origin `Origin`/`Sec-Fetch-Site` checks, scraper UA filtering, per-IP sliding-window rate limits, and `robots.txt`.
 - **Fundamental limits (be transparent):**
   - Anything rendered in a human's browser can eventually be read slowly by a human or full-browser automation.
-  - **Repository visibility:** If the GitHub repository itself is `PUBLIC`, source files (`server/data/questions.json`, `tools/sources/`, `dbms rev/`) are directly readable on GitHub. Make the GitHub repo **Private** to protect source data end-to-end (Vercel Hobby deploys private repos).
+  - **Repository visibility:** If the GitHub repository itself is `PUBLIC`, source files (`server/data/questions.json`, `tools/sources/`) are directly readable on GitHub. Make the GitHub repo **Private** to protect source data end-to-end (Vercel Hobby deploys private repos).
   - Set `TESTSQL_GUARD_SECRET` in Vercel Environment Variables for cross-instance HMAC signing consistency.

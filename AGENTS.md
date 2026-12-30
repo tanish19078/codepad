@@ -14,7 +14,7 @@
 3. **100% live MySQL 8.0 grading:** All 177 coding questions execute live on MySQL 8.0 (Paiza.IO or local `MYSQL_LOCAL_CMD`). DCL (`CREATE USER`/`GRANT`/`REVOKE`, e.g. `ete-pq21`, `set3-q11`) works inside Paiza's `--skip-grant-tables` sandbox because `pre` runs `FLUSH PRIVILEGES;` first — never revert to regex-only grading.
 4. **Zero-login browser persistence:** Drafts, MCQ choices, solved state, and timer persist in `localStorage` (`testsql-v1`). Never require login or wipe saved keys without backward-compatible hydration.
 5. **Vercel serverless parity:** Every route in `server/routes/api.js` must have a thin matching handler under `api/` and `vercel.json` must include `server/data/questions.json` via `functions.*.includeFiles`.
-6. **Preserve Git history & archives:** Never delete legacy commits or `docs/archive/` (Java/OOPS banks) or `dbms rev/`.
+6. **Preserve Git history & archives:** Never delete legacy commits or `docs/archive/` (Java/OOPS banks).
 
 ## Reference Docs
 - [docs/PRODUCT.md](docs/PRODUCT.md) — Product goals, taste, and non-goals
